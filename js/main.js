@@ -1,0 +1,1343 @@
+import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
+import { CATEGORIES, GROUPS, categoryOf } from "./categories.js";
+import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, pointInArea, prepareArea, tilePath, toLngLat } from "./coords.js";
+import { blipImage, blipSvg, fillIcons, uiIcon } from "./icons.js";
+import { applyStatic, getLang, localized, setLang, t } from "./i18n.js";
+import { renderMarkdown } from "./markdown.js";
+import { groupResults, indexLocations, reindexDescriptions, search } from "./search.js";
+import { parseProgress, progressLink, requestPersistence, save, state } from "./store.js";
+
+const SOURCE = "https://fbritoferreira.github.io/gta6/";
+const BACKGROUND = { night: "#09182c", day: "#045990" };
+const GROUP_ORDER = ["places", "vehicle", "activity", "crime", "collect"];
+// Below this zoom pins are drawn as coloured dots: icons would only pile up into a solid blob.
+const ICON_ZOOM = 5;
+const SPARSE_PINS = 400;
+
+const $ = (id) => document.getElementById(id);
+const catByKey = new Map(CATEGORIES.map((c) => [c.key, c]));
+const categoryName = (key) => localized(catByKey.get(key)?.name);
+const categoryNames = (key) => Object.values(catByKey.get(key)?.name ?? {});
+
+let locations = [];
+let byId = new Map();
+// Narrows the map: { kind: "search", items, query, picked? } or { kind: "progress", cat } for what's left in one category.
+// picked marks a single result chosen from the list rather than all matches of the typed query.
+let focus = null;
+let selectedId = null;
+let map;
+let dataInfo = null;
+let searchTimer = null;
+let pendingOpen = null;
+let descriptionsRu = null;
+let descriptionsRuLoad = null;
+let showOriginal = false;
+
+async function fetchJson(url, timeout = 12000) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeout) });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.json();
+}
+
+async function fetchArray(url, timeout) {
+  const data = await fetchJson(url, timeout);
+  if (!Array.isArray(data)) throw new Error(`${url}: not an array`);
+  return data;
+}
+
+const str = (value) => (typeof value === "string" ? value : "");
+
+async function loadLocations() {
+  try {
+    return { raw: await fetchArray(`${SOURCE}data/locations.json`), live: true };
+  } catch {
+    return { raw: await fetchArray("data/locations.json"), live: false };
+  }
+}
+
+async function loadDistricts() {
+  const raw = await fetchArray(`${SOURCE}data/districts.json`, 8000).catch(() => []);
+  return raw
+    .filter((d) => d && typeof d.name === "string" && Array.isArray(d.rings) && Number.isFinite(d.x) && Number.isFinite(d.y))
+    .map((d) => ({ name: d.name, x: d.x, y: d.y, area: prepareArea(d.rings) }))
+    .filter((d) => d.area.rings.length);
+}
+
+// Each Map Genie pin adds its description and screenshots to the location tools/sync-mapgenie.mjs matched it to;
+// if that id is gone from the live data, to the nearest location within MAP_GENIE_RADIUS map units.
+const MAP_GENIE_RADIUS = 0.5;
+
+async function loadMapGenie() {
+  const pins = await fetchArray("data/mapgenie.json", 20000).catch(() => []);
+  return pins.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+}
+
+function attachMapGenie(pins) {
+  const cell = (x, y) => `${Math.floor(x)},${Math.floor(y)}`;
+  const grid = new Map();
+  for (const loc of locations) {
+    const key = cell(loc.x, loc.y);
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(loc);
+  }
+  for (const pin of pins) {
+    let nearest = byId.get(pin.id) ?? null;
+    let best = nearest ? 0 : MAP_GENIE_RADIUS;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (const loc of grid.get(cell(pin.x + dx, pin.y + dy)) ?? []) {
+          const d = Math.hypot(loc.x - pin.x, loc.y - pin.y);
+          if (d < best) [nearest, best] = [loc, d];
+        }
+      }
+    }
+    if (!nearest) continue;
+    const text = str(pin.description).trim();
+    if (text && !nearest.mgDescriptions.includes(text)) nearest.mgDescriptions.push(text);
+    for (const id of Array.isArray(pin.images) ? pin.images : []) {
+      if (Number.isInteger(id) && !nearest.mgImages.includes(id)) nearest.mgImages.push(id);
+    }
+  }
+}
+
+async function loadData() {
+  const [{ raw, live }, districts, mapGenie] = await Promise.all([loadLocations(), loadDistricts(), loadMapGenie()]);
+
+  locations = raw
+    .filter((l) => l && typeof l.id === "string" && typeof l.name === "string" && Number.isFinite(l.x) && Number.isFinite(l.y))
+    .map((l) => {
+      const loc = { ...l, type: str(l.type), area: str(l.area), description: str(l.description), screenshot: str(l.screenshot), mgDescriptions: [], mgImages: [] };
+      loc.cat = categoryOf(loc);
+      loc.district = districts.find((d) => pointInArea(l.x, l.y, d.area))?.name ?? "";
+      loc.lngLat = toLngLat(l.x, l.y);
+      return loc;
+    });
+  byId = new Map(locations.map((l) => [l.id, l]));
+  attachMapGenie(mapGenie);
+  indexLocations(locations, categoryNames, searchTranslation);
+  return { live, districts };
+}
+
+const translate = (text) => descriptionsRu?.get(text.trim()) ?? "";
+const searchTranslation = (loc) => [loc.description, ...loc.mgDescriptions].map(translate).join(" ");
+
+// Russian descriptions are optional, keyed by the trimmed English text; loaded once, then search is re-indexed.
+// A failed or malformed load is retried on the next details or search in Russian.
+function loadDescriptionsRu() {
+  descriptionsRuLoad ??= fetchJson("data/descriptions.ru.json", 20000)
+    .then((data) => {
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("descriptions.ru.json: not an object");
+      descriptionsRu = new Map(Object.entries(data).filter(([, text]) => typeof text === "string" && text.trim()));
+      const loc = byId.get(selectedId);
+      if (loc) fillDescription(loc);
+      return reindexDescriptions(locations, searchTranslation).then(refreshSearch);
+    })
+    .catch(() => {
+      descriptionsRuLoad = null;
+    });
+}
+
+function loadTranslationsIfNeeded() {
+  if (getLang() === "ru" && locations.length) loadDescriptionsRu();
+}
+
+function visibleLocations() {
+  if (focus?.kind === "progress") return locations.filter((l) => l.cat === focus.cat && !state.found.has(l.id));
+  return shownByFilters(focus ? focus.items : locations);
+}
+
+function shownByFilters(pool) {
+  const shown = pool.filter((l) => !state.hiddenCats.has(l.cat));
+  return state.hideFound ? shown.filter((l) => !state.found.has(l.id)) : shown;
+}
+
+const searchFocus = () => (focus?.kind === "search" ? focus : null);
+
+function render() {
+  const features = visibleLocations().map((l) => {
+    const found = state.found.has(l.id);
+    return {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: l.lngLat },
+      properties: {
+        id: l.id,
+        icon: `c-${l.cat}${found ? "-f" : ""}`,
+        color: catByKey.get(l.cat)?.color ?? "#fff",
+        found,
+        sort: GROUP_ORDER.indexOf(catByKey.get(l.cat)?.group),
+      },
+    };
+  });
+  map.getSource("pins")?.setData({ type: "FeatureCollection", features });
+  const iconZoom = features.length <= SPARSE_PINS ? 0 : ICON_ZOOM;
+  map.setLayerZoomRange("pins", iconZoom, 24);
+  map.setLayerZoomRange("dots", 0, iconZoom);
+  updateStatusChip(features.length);
+  updateFilterCounts();
+  if ($("progress-sheet").open) renderProgress();
+}
+
+/* Map */
+
+function tileUrl(style) {
+  return `gta6://${style}/{z}/{x}/{y}`;
+}
+
+maplibregl.addProtocol("gta6", async (params, abortController) => {
+  const [, style, z, x, y] = params.url.match(/^gta6:\/\/(\w+)\/(-?\d+)\/(\d+)\/(\d+)/);
+  const res = await fetch(SOURCE + tilePath(style, +z, +x, +y), { signal: abortController.signal });
+  if (!res.ok) throw new Error(`tile ${res.status}`);
+  return { data: await res.arrayBuffer() };
+});
+
+function createMap() {
+  map = new maplibregl.Map({
+    container: "map",
+    style: {
+      version: 8,
+      sources: {
+        base: {
+          type: "raster",
+          tiles: [tileUrl(state.style)],
+          tileSize: 512,
+          minzoom: TILE_MIN_ZOOM,
+          maxzoom: TILE_MAX_ZOOM,
+          bounds: TILE_BOUNDS,
+        },
+        pins: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        selected: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+      },
+      layers: [
+        { id: "bg", type: "background", paint: { "background-color": BACKGROUND[state.style] } },
+        { id: "base", type: "raster", source: "base", paint: { "raster-fade-duration": 150 } },
+        {
+          id: "selected-halo",
+          type: "circle",
+          source: "selected",
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 14, 8, 24],
+            "circle-color": "rgba(255,61,139,0.25)",
+            "circle-stroke-color": "#ff3d8b",
+            "circle-stroke-width": 3,
+          },
+        },
+        {
+          id: "dots",
+          type: "circle",
+          source: "pins",
+          maxzoom: ICON_ZOOM,
+          layout: { "circle-sort-key": ["get", "sort"] },
+          paint: {
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2, ICON_ZOOM, 4],
+            "circle-color": ["get", "color"],
+            "circle-stroke-color": "#0b0d1a",
+            "circle-stroke-width": 1,
+            "circle-opacity": ["case", ["get", "found"], 0.45, 1],
+            "circle-stroke-opacity": ["case", ["get", "found"], 0.45, 1],
+          },
+        },
+        {
+          id: "pins",
+          type: "symbol",
+          source: "pins",
+          minzoom: ICON_ZOOM,
+          layout: {
+            "icon-image": ["get", "icon"],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.55, ICON_ZOOM, 0.62, 7, 0.82, 9, 1, 11, 1.1],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+            "symbol-sort-key": ["get", "sort"],
+          },
+          paint: { "icon-opacity": ["case", ["get", "found"], 0.55, 1] },
+        },
+      ],
+    },
+    bounds: state.view ? undefined : ISLAND_BOUNDS,
+    center: state.view?.center,
+    zoom: state.view?.zoom,
+    fitBoundsOptions: { padding: overviewPadding() },
+    maxBounds: PAN_BOUNDS,
+    minZoom: 3,
+    maxZoom: 12,
+    renderWorldCopies: false,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    attributionControl: false,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(
+    new maplibregl.AttributionControl({
+      compact: true,
+      customAttribution: '<a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)',
+    }),
+    "bottom-right",
+  );
+
+  let saveTimer;
+  map.on("moveend", () => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const c = map.getCenter();
+      state.view = { center: [c.lng, c.lat], zoom: map.getZoom() };
+      save();
+    }, 400);
+  });
+  const updateLabels = () => {
+    const z = map.getZoom();
+    $("map").classList.toggle("labels-on", z >= 4.8 && z < 7);
+  };
+  map.on("zoom", updateLabels);
+  map.once("load", updateLabels);
+  map.on("click", onMapClick);
+  for (const layer of ["pins", "dots"]) {
+    map.on("mousemove", layer, () => (map.getCanvas().style.cursor = "pointer"));
+    map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+  }
+  return new Promise((resolve) => map.once("load", resolve));
+}
+
+async function addIcons() {
+  await Promise.all(
+    CATEGORIES.flatMap((cat) => [
+      blipImage(cat).then(({ data, pixelRatio }) => map.addImage(`c-${cat.key}`, data, { pixelRatio })),
+      blipImage(cat, { found: true }).then(({ data, pixelRatio }) => map.addImage(`c-${cat.key}-f`, data, { pixelRatio })),
+    ]),
+  );
+}
+
+function addDistrictLabels(districts) {
+  for (const d of districts) {
+    const el = document.createElement("div");
+    const label = document.createElement("span");
+    label.className = "district-label";
+    label.textContent = d.name;
+    el.append(label);
+    new maplibregl.Marker({ element: el }).setLngLat(toLngLat(d.x, d.y)).addTo(map);
+  }
+}
+
+function onMapClick(e) {
+  const { x, y } = e.point;
+  const r = 14;
+  const features = map.queryRenderedFeatures(
+    [
+      [x - r, y - r],
+      [x + r, y + r],
+    ],
+    { layers: ["pins", "dots"] },
+  );
+  if (!features.length) return closeDetails();
+  const nearest = features
+    .map((f) => {
+      const p = map.project(f.geometry.coordinates);
+      return { id: f.properties.id, d: (p.x - x) ** 2 + (p.y - y) ** 2 };
+    })
+    .sort((a, b) => a.d - b.d)[0];
+  nextChain.clear();
+  openDetails(nearest.id);
+}
+
+// Lowest edge of the search bar and status chip: map content placed below it stays uncovered.
+function mapTopEdge() {
+  const chip = $("status-chip");
+  return Math.max($("search-form").getBoundingClientRect().bottom, chip.hidden ? 0 : chip.getBoundingClientRect().bottom);
+}
+
+function overviewPadding() {
+  const top = $("search-form").getBoundingClientRect().bottom + 12;
+  const bottom = innerHeight - $("btn-filters").closest(".dock").getBoundingClientRect().top + 12;
+  return { top, bottom, left: 16, right: 16 };
+}
+
+function fitTo(items) {
+  cancelPendingOpen();
+  if (!items.length) return;
+  const bounds = new maplibregl.LngLatBounds();
+  for (const l of items) bounds.extend(l.lngLat);
+  const { bottom } = overviewPadding();
+  map.fitBounds(bounds, { padding: { top: mapTopEdge() + 24, bottom: bottom + 16, left: 40, right: 40 }, maxZoom: 7.5, duration: 700 });
+}
+
+function setStyle(style) {
+  state.style = style;
+  save();
+  const base = map.getSource("base");
+  if (base.tiles?.[0] !== tileUrl(style)) base.setTiles([tileUrl(style)]);
+  map.setPaintProperty("bg", "background-color", BACKGROUND[style]);
+  document.documentElement.dataset.style = style;
+  updateStyleButton();
+}
+
+function updateStyleButton() {
+  const day = state.style === "day";
+  const btn = $("btn-style");
+  btn.setAttribute("aria-pressed", String(day));
+  btn.querySelector("[data-icon]").innerHTML = uiIcon(day ? "sun" : "moon");
+  btn.querySelector(".dock-label").textContent = t(day ? "dock.day" : "dock.night");
+}
+
+/* Details sheet */
+
+// pan: false leaves the camera to the caller, which moves it to the location itself.
+function openDetails(id, { pan = true } = {}) {
+  const loc = byId.get(id);
+  // A sheet or viewer is modal: the details panel would open hidden behind it.
+  if (!loc || document.querySelector("dialog[open]:not(.closing)")) return;
+  loadTranslationsIfNeeded();
+  selectedId = id;
+  const panel = $("details");
+  fillDetails(loc);
+
+  panel.classList.remove("closing");
+  panel.hidden = false;
+  panel.querySelector(".details-scroll").scrollTop = 0;
+  document.body.classList.add("details-open");
+  if (document.activeElement !== $("search")) $("details-title").focus({ preventScroll: true });
+  map.getSource("selected").setData({ type: "Feature", geometry: { type: "Point", coordinates: loc.lngLat }, properties: {} });
+
+  if (!pan) return;
+  requestAnimationFrame(() => {
+    const p = map.project(loc.lngLat);
+    // The sheet is still sliding in, so take its resting position rather than its current one.
+    const sheetTop = innerHeight - panel.offsetHeight;
+    const top = $("search-form").getBoundingClientRect().bottom;
+    if (p.y > sheetTop - 30 || p.y < top + 20) {
+      map.panBy([0, p.y - (top + sheetTop) / 2], { duration: 400 });
+    }
+  });
+}
+
+// Screenshots scroll sideways when there are several; an image that fails to load drops out of the strip.
+function fillGallery(loc) {
+  const shot = $("details-shot");
+  const urls = [...(loc.screenshot ? [SOURCE + loc.screenshot] : []), ...loc.mgImages.map((id) => `media/mapgenie/${id}.webp`)];
+  const strip = document.createElement("div");
+  strip.className = "shot-strip";
+  const counter = document.createElement("span");
+  counter.className = "shot-count";
+  const update = () => {
+    const total = strip.children.length;
+    shot.hidden = !total;
+    counter.hidden = total < 2;
+    const index = Math.min(total - 1, Math.round(strip.scrollLeft / (strip.clientWidth || 1)));
+    counter.textContent = `${index + 1} / ${total}`;
+  };
+  for (const url of urls) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("aria-label", t("details.openShot"));
+    button.addEventListener("click", () => openViewer(url, loc.name));
+    const img = document.createElement("img");
+    // CORS mode gives the service worker a readable response it can keep for offline use.
+    if (url.startsWith(SOURCE)) img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    img.loading = strip.children.length ? "lazy" : "eager";
+    img.alt = t("details.shotAlt", { name: loc.name });
+    img.addEventListener(
+      "error",
+      () => {
+        button.remove();
+        update();
+      },
+      { once: true },
+    );
+    img.src = url;
+    button.append(img);
+    strip.append(button);
+  }
+  strip.addEventListener("scroll", update, { passive: true });
+  shot.replaceChildren(strip, counter);
+  update();
+}
+
+function fillDetails(loc) {
+  const cat = catByKey.get(loc.cat);
+  fillGallery(loc);
+
+  $("details-cat").innerHTML = `${badgeIcon(cat, {}, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(localized(cat.name))}`;
+  $("details-title").textContent = loc.name;
+  const place = [...new Set([loc.area, loc.district].filter(Boolean))].join(" · ");
+  $("details-meta").textContent = [loc.type !== loc.name ? loc.type : "", place].filter(Boolean).join(" — ");
+  fillDescription(loc);
+  updateFoundButton();
+}
+
+// In Russian the translated descriptions are shown where there are any, with a toggle back to the English originals.
+function fillDescription(loc) {
+  const ru = getLang() === "ru";
+  const pick = (text) => {
+    const translated = ru && !showOriginal ? translate(text) : "";
+    return { text: translated || text, lang: translated ? getLang() : "en" };
+  };
+  const original = loc.description.trim();
+  const main = pick(original);
+  const desc = $("details-desc");
+  desc.textContent = main.text || t("details.noDesc");
+  desc.lang = original ? main.lang : getLang();
+  desc.classList.toggle("empty", !original);
+  desc.hidden = !original && loc.mgDescriptions.length > 0;
+
+  const extra = $("details-mg");
+  extra.hidden = !loc.mgDescriptions.length;
+  extra.innerHTML = loc.mgDescriptions.length
+    ? `<p class="mg-source">${escapeHtml(t("details.mgSource"))}</p>` +
+      loc.mgDescriptions.map((text) => pick(text)).map((p) => `<div lang="${p.lang}">${renderMarkdown(p.text)}</div>`).join("")
+    : "";
+
+  const toggle = $("details-desc-toggle");
+  toggle.hidden = !ru || ![original, ...loc.mgDescriptions].some((text) => text && translate(text));
+  toggle.textContent = t(showOriginal ? "details.translation" : "details.original");
+}
+
+function closeDetails() {
+  cancelPendingOpen();
+  nextChain.clear();
+  if (!selectedId) return;
+  selectedId = null;
+  $("details").classList.remove("closing");
+  $("details").hidden = true;
+  document.body.classList.remove("details-open");
+  map.getSource("selected").setData({ type: "FeatureCollection", features: [] });
+}
+
+function updateFoundButton() {
+  const btn = $("details-found");
+  const found = state.found.has(selectedId);
+  btn.classList.toggle("done", found);
+  btn.innerHTML = found ? `${uiIcon("check", 2.6)} ${escapeHtml(t("details.found"))}` : escapeHtml(t("details.markFound"));
+  btn.querySelector("svg")?.setAttribute("width", "20");
+}
+
+function toggleFound(id) {
+  const wasFound = state.found.has(id);
+  if (wasFound) state.found.delete(id);
+  else state.found.add(id);
+  save();
+  render();
+  if (selectedId === id) updateFoundButton();
+  // The sheet stays open so "Next…" can follow right away; only the pin leaves the map.
+  if (!wasFound && state.hideFound) toast(t("toast.foundHidden"), () => toggleFound(id));
+}
+
+const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+
+// Pins already passed by "Next…" since the details were opened another way; skipped so the chain doesn't bounce back.
+const nextChain = new Set();
+
+// Visited pins count only when nothing else is left; then the chain starts over from the current pin.
+function nearestUnfound(from, pool) {
+  nextChain.add(from.id);
+  const candidates = pool.filter((l) => l.id !== from.id && !state.found.has(l.id));
+  let fresh = candidates.filter((l) => !nextChain.has(l.id));
+  if (!fresh.length && candidates.length) {
+    nextChain.clear();
+    nextChain.add(from.id);
+    fresh = candidates;
+  }
+  let best = null;
+  let bestDistance = Infinity;
+  for (const l of fresh) {
+    const d = distance2(from, l);
+    if (d < bestDistance) {
+      best = l;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+// When the search or category view has nothing left, it ends and the pins left by the filters are used.
+function nextNearby() {
+  const from = byId.get(selectedId);
+  if (!from) return;
+  let next = nearestUnfound(from, visibleLocations());
+  let ended = "";
+  if (!next && focus) {
+    next = nearestUnfound(from, shownByFilters(locations));
+    if (next) {
+      ended = t(searchFocus() ? "toast.searchReset" : "toast.focusReset");
+      setFocus(null);
+    }
+  }
+  if (!next) return toast(t("toast.noneNear"));
+  goToLocation(next);
+  if (ended) toast(ended);
+}
+
+// Ignores filters and search: whatever hides the next pin is turned off, and a toast says what changed.
+function nextInCategory() {
+  const from = byId.get(selectedId);
+  if (!from) return;
+  const next = nearestUnfound(from, locations.filter((l) => l.cat === from.cat));
+  if (!next) return toast(state.found.has(from.id) ? t("toast.noneInCat", { name: categoryName(from.cat) }) : t("toast.lastOne"));
+  const changes = revealLocation(next);
+  goToLocation(next);
+  if (changes.length) toast(changes.join(" · "));
+}
+
+// Ends a search or category view that leaves the location out and turns its category on; returns what changed.
+function revealLocation(loc) {
+  const changes = [];
+  if (visibleLocations().includes(loc)) return changes;
+  if (searchFocus() && !focus.items.includes(loc)) changes.push(t("toast.searchReset"));
+  if (focus?.kind === "progress" && focus.cat !== loc.cat) changes.push(t("toast.focusReset"));
+  if (changes.length) {
+    focus = null;
+    resetSearchInput();
+  }
+  if (focus?.kind !== "progress" && state.hiddenCats.delete(loc.cat)) {
+    save();
+    changes.push(t("toast.catShown", { name: categoryName(loc.cat) }));
+  }
+  render();
+  return changes;
+}
+
+// Flies to a location, placing it between the top bar and the details sheet; never zooms out below icon level.
+function goToLocation(loc) {
+  cancelPendingOpen();
+  map.stop();
+  openDetails(loc.id, { pan: false });
+  const sheetTop = innerHeight - $("details").offsetHeight;
+  const y = (mapTopEdge() + sheetTop) / 2 - innerHeight / 2;
+  map.flyTo({ center: loc.lngLat, zoom: Math.max(map.getZoom(), ICON_ZOOM), offset: [0, y], duration: 700 });
+}
+
+function openViewer(url, name) {
+  const img = $("viewer-img");
+  img.src = url;
+  img.alt = t("details.shotAlt", { name });
+  setViewerZoom(false);
+  $("viewer").showModal();
+}
+
+function setViewerZoom(zoomed) {
+  $("viewer").classList.toggle("zoomed", zoomed);
+  $("viewer-zoom").setAttribute("aria-label", t(zoomed ? "viewer.zoomOut" : "viewer.zoomIn"));
+}
+
+// Tap toggles between fit-to-screen and a wide view that pans, keeping the tapped point under the finger.
+function toggleViewerZoom(e) {
+  const viewer = $("viewer");
+  const img = $("viewer-img");
+  const pointer = e.detail > 0;
+  const x = pointer ? e.clientX : innerWidth / 2;
+  const y = pointer ? e.clientY : innerHeight / 2;
+  const before = img.getBoundingClientRect();
+  const fx = before.width ? (x - before.left) / before.width : 0.5;
+  const fy = before.height ? (y - before.top) / before.height : 0.5;
+  const zoomed = !viewer.classList.contains("zoomed");
+  setViewerZoom(zoomed);
+  if (!zoomed) return;
+  const after = img.getBoundingClientRect();
+  viewer.scrollLeft = after.left + viewer.scrollLeft + fx * after.width - x;
+  viewer.scrollTop = after.top + viewer.scrollTop + fy * after.height - y;
+}
+
+// A category blip as inline SVG for lists and chips.
+function badgeIcon(cat, options = {}, attrs = "") {
+  return `<svg class="badge-icon" ${attrs} viewBox="0 0 36 36" aria-hidden="true">${blipSvg(cat, options).replace(/^<svg[^>]*>|<\/svg>$/g, "")}</svg>`;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+}
+
+/* Filters sheet */
+
+function buildFilters() {
+  const totals = new Map();
+  for (const l of locations) totals.set(l.cat, (totals.get(l.cat) ?? 0) + 1);
+
+  const html = GROUPS.map((group) => {
+    const cats = CATEGORIES.filter((c) => c.group === group.key && totals.get(c.key));
+    if (!cats.length) return "";
+    const rows = cats
+      .map(
+        (c) => `<li><label class="cat-row">
+          ${badgeIcon(c)}
+          <span class="c-name">${escapeHtml(localized(c.name))}</span>
+          <span class="c-count" data-count="${c.key}"></span>
+          <input type="checkbox" data-cat="${c.key}">
+        </label></li>`,
+      )
+      .join("");
+    return `<section class="group" data-group="${group.key}">
+      <div class="group-head">
+        <h2>${escapeHtml(localized(group.name))}<small data-group-count="${group.key}"></small></h2>
+        <button type="button" class="group-toggle" data-group-toggle="${group.key}"></button>
+      </div>
+      <ul class="cats">${rows}</ul>
+    </section>`;
+  }).join("");
+  $("groups").innerHTML = html;
+}
+
+function wireFilters() {
+  $("groups").addEventListener("change", (e) => {
+    const key = e.target.dataset.cat;
+    if (!key) return;
+    if (e.target.checked) state.hiddenCats.delete(key);
+    else hideCategories([key]);
+    save();
+    render();
+  });
+  $("groups").addEventListener("click", (e) => {
+    const groupKey = e.target.closest("[data-group-toggle]")?.dataset.groupToggle;
+    if (!groupKey) return;
+    const keys = groupCategoryKeys(groupKey);
+    const allShown = keys.every((k) => !state.hiddenCats.has(k));
+    if (allShown) hideCategories(keys);
+    else for (const k of keys) state.hiddenCats.delete(k);
+    save();
+    render();
+  });
+}
+
+// The category view ignores filters, so hiding its own category ends it.
+function hideCategories(keys) {
+  for (const k of keys) state.hiddenCats.add(k);
+  if (focus?.kind === "progress" && keys.includes(focus.cat)) focus = null;
+}
+
+function groupCategoryKeys(groupKey) {
+  return [...$("groups").querySelectorAll(`[data-group="${groupKey}"] [data-cat]`)].map((i) => i.dataset.cat);
+}
+
+// Found and total locations per category key.
+function categoryStats() {
+  const stats = new Map();
+  for (const l of locations) {
+    const s = stats.get(l.cat) ?? { found: 0, total: 0 };
+    s.total++;
+    if (state.found.has(l.id)) s.found++;
+    stats.set(l.cat, s);
+  }
+  return stats;
+}
+
+// Rounded down, so 100% means the category is complete.
+const percent = (found, total) => Math.floor((found / Math.max(1, total)) * 100);
+
+function updateFilterCounts() {
+  const stats = categoryStats();
+  for (const input of $("groups").querySelectorAll("[data-cat]")) input.checked = !state.hiddenCats.has(input.dataset.cat);
+  for (const el of $("groups").querySelectorAll("[data-count]")) {
+    const { found, total } = stats.get(el.dataset.count);
+    el.textContent = `${found}/${total}`;
+  }
+  for (const group of GROUPS) {
+    const keys = groupCategoryKeys(group.key);
+    if (!keys.length) continue;
+    const shown = keys.filter((k) => !state.hiddenCats.has(k)).length;
+    $("groups").querySelector(`[data-group-count="${group.key}"]`).textContent = t("filters.groupCount", { shown, total: keys.length });
+    $("groups").querySelector(`[data-group-toggle="${group.key}"]`).textContent = t(shown === keys.length ? "filters.hideGroup" : "filters.showGroup");
+  }
+
+  const totalFound = locations.filter((l) => state.found.has(l.id)).length;
+  $("progress-text").textContent = t("filters.progress", { found: totalFound, total: locations.length });
+  $("progress-bar").style.inlineSize = `${(totalFound / Math.max(1, locations.length)) * 100}%`;
+  $("hide-found").checked = state.hideFound;
+
+  const btnFound = $("btn-found");
+  btnFound.setAttribute("aria-pressed", String(state.hideFound));
+  btnFound.querySelector("[data-icon]").innerHTML = uiIcon(state.hideFound ? "eye-off" : "eye");
+  btnFound.setAttribute("aria-label", t(state.hideFound ? "found.hiddenAria" : "found.shownAria"));
+
+  const allCats = [...$("groups").querySelectorAll("[data-cat]")].length;
+  const shownCats = allCats - [...state.hiddenCats].filter((k) => stats.has(k)).length;
+  $("filters-badge").hidden = shownCats === allCats;
+  $("btn-filters").setAttribute("aria-label", shownCats === allCats ? t("filters.allAria") : t("filters.someAria", { shown: shownCats, total: allCats }));
+}
+
+/* Progress sheet */
+
+function renderProgress() {
+  const stats = categoryStats();
+  const totalFound = [...stats.values()].reduce((sum, s) => sum + s.found, 0);
+  $("stats-text").textContent = t("stats.overall", { found: totalFound, total: locations.length, pct: percent(totalFound, locations.length) });
+  $("stats-bar").style.inlineSize = `${(totalFound / Math.max(1, locations.length)) * 100}%`;
+
+  $("stats-groups").innerHTML = GROUPS.map((group) => {
+    const cats = CATEGORIES.filter((c) => c.group === group.key && stats.has(c.key));
+    if (!cats.length) return "";
+    const found = cats.reduce((sum, c) => sum + stats.get(c.key).found, 0);
+    const total = cats.reduce((sum, c) => sum + stats.get(c.key).total, 0);
+    const rows = cats
+      .map((c) => {
+        const s = stats.get(c.key);
+        const done = s.found === s.total;
+        const name = localized(c.name);
+        return `<li><button type="button" class="stat-row${done ? " done" : ""}" data-stat="${c.key}" aria-label="${escapeHtml(t("stats.rowAria", { name, found: s.found, total: s.total, done }))}">
+          ${badgeIcon(c, { found: done })}
+          <span class="s-main"><span class="s-name">${escapeHtml(name)}</span><span class="s-bar"><span style="inline-size:${(s.found / s.total) * 100}%"></span></span></span>
+          <span class="s-count"><b>${done ? uiIcon("check", 3) : ""}${s.found}/${s.total}</b><small>${percent(s.found, s.total)}%</small></span>
+        </button></li>`;
+      })
+      .join("");
+    return `<section class="group">
+      <div class="group-head"><h2>${escapeHtml(localized(group.name))}<small>${escapeHtml(t("stats.groupCount", { found, total, pct: percent(found, total) }))}</small></h2></div>
+      <ul class="cats">${rows}</ul>
+    </section>`;
+  }).join("");
+}
+
+// Shows only the unfound locations of one category, like a search does; a complete category just gets a toast.
+function focusCategory(cat) {
+  closeSheet($("progress-sheet"));
+  if (!locations.some((l) => l.cat === cat && !state.found.has(l.id))) return toast(t("toast.allFound"));
+  setFocus({ kind: "progress", cat });
+  fitTo(visibleLocations());
+}
+
+function setAllCategories(show) {
+  const keys = [...$("groups").querySelectorAll("[data-cat]")].map((input) => input.dataset.cat);
+  if (show) for (const k of keys) state.hiddenCats.delete(k);
+  else hideCategories(keys);
+  save();
+  render();
+}
+
+function setHideFound(value) {
+  state.hideFound = value;
+  save();
+  render();
+  // The category view hides found items either way, so "shown" would be misleading there.
+  toast(t(focus?.kind === "progress" ? "toast.foundInView" : value ? "toast.foundHiddenAll" : "toast.foundShownAll"));
+}
+
+/* Search */
+
+function runSearch(text) {
+  clearTimeout(searchTimer);
+  searchTimer = null;
+  loadTranslationsIfNeeded();
+  const result = search(locations, text);
+  $("search-clear").hidden = !text;
+  if (!result) {
+    if (searchFocus()) focus = null;
+    $("search-results").hidden = true;
+    render();
+    return;
+  }
+  focus = { kind: "search", items: result.matches, query: text.trim() };
+  renderResults(result);
+  render();
+}
+
+function renderResults(result) {
+  const box = $("search-results");
+  const groups = groupResults(result, getLang());
+  if (!groups.length) {
+    box.innerHTML = `<p class="results-empty">${escapeHtml(t("search.empty"))}</p>`;
+    box.hidden = false;
+    return;
+  }
+  const rows = [];
+  if (result.matches.length > 1) {
+    rows.push(`<button type="button" class="result all" data-all>
+      <span class="r-icon">${uiIcon("maximize-2")}</span>
+      <span class="r-name">${escapeHtml(t("search.showAll", { n: result.matches.length }))}${result.inDescriptions ? ` ${escapeHtml(t("search.inDescriptions"))}` : ""}</span>
+    </button>`);
+  }
+  for (const [i, g] of groups.slice(0, 80).entries()) {
+    const cat = catByKey.get(g.cat);
+    const first = g.items[0];
+    const catLabel = localized(cat.name);
+    const sub = g.items.length > 1 ? `${catLabel} · ${t("search.items", { n: g.items.length })}` : [catLabel, first.district].filter(Boolean).join(" · ");
+    rows.push(`<button type="button" class="result" data-group-index="${i}">
+      ${badgeIcon(cat, { found: g.items.every((l) => state.found.has(l.id)) })}
+      <span class="r-name">${escapeHtml(g.name)}<span class="r-sub">${escapeHtml(sub)}</span></span>
+      <span class="r-count">${g.items.length > 1 ? g.items.length : ""}</span>
+    </button>`);
+  }
+  if (groups.length > 80) rows.push(`<p class="results-empty">${escapeHtml(t("search.more", { n: groups.length - 80 }))}</p>`);
+  box.innerHTML = rows.join("");
+  box.hidden = false;
+  box.scrollTop = 0;
+  box.onclick = (e) => {
+    const btn = e.target.closest(".result");
+    if (!btn) return;
+    if (btn.hasAttribute("data-all")) {
+      showAllMatches();
+      return;
+    }
+    const group = groups[Number(btn.dataset.groupIndex)];
+    focus = { kind: "search", items: group.items, query: group.name, picked: true };
+    // An explicitly picked result is shown even if its category was filtered out.
+    if (state.hiddenCats.delete(group.cat)) save();
+    hideResults();
+    render();
+    if (group.items.length === 1) {
+      // stop() fires moveend, so the previous pick's listener goes first; with reduced motion
+      // flyTo jumps and fires moveend synchronously, so the new listener must already be in place.
+      cancelPendingOpen();
+      map.stop();
+      const id = group.items[0].id;
+      pendingOpen = () => {
+        pendingOpen = null;
+        openDetails(id);
+      };
+      map.once("moveend", pendingOpen);
+      map.flyTo({ center: group.items[0].lngLat, zoom: Math.max(map.getZoom(), 7), duration: 700 });
+    } else {
+      fitTo(group.items);
+    }
+  };
+}
+
+// Re-runs a typed search after the index changes, leaving the results list as it was; a picked result keeps its items.
+function refreshSearch() {
+  const query = $("search").value;
+  if (!searchFocus() || focus.picked || !query.trim()) return;
+  const listHidden = $("search-results").hidden;
+  runSearch(query);
+  $("search-results").hidden = listHidden;
+}
+
+function cancelPendingOpen() {
+  if (!pendingOpen) return;
+  map.off("moveend", pendingOpen);
+  pendingOpen = null;
+}
+
+// Search matches that are off the map only because their category is hidden; found ones stay hidden under "Hide found".
+function filteredMatches() {
+  return (searchFocus()?.items ?? []).filter((l) => state.hiddenCats.has(l.cat) && !(state.hideFound && state.found.has(l.id)));
+}
+
+function revealFilteredMatches() {
+  const cats = new Set(filteredMatches().map((l) => l.cat));
+  for (const cat of cats) state.hiddenCats.delete(cat);
+  if (cats.size) save();
+  render();
+  return cats.size;
+}
+
+// Fits to the matches on the map; when filters hide every one of them, their categories are turned on first.
+function showAllMatches() {
+  if (!searchFocus()) return;
+  hideResults();
+  if (!visibleLocations().length) {
+    const turnedOn = revealFilteredMatches();
+    if (turnedOn) toast(t("toast.catsShown", { n: turnedOn }));
+  }
+  fitTo(visibleLocations());
+}
+
+function showFilteredMatches() {
+  revealFilteredMatches();
+  fitTo(visibleLocations());
+}
+
+function hideResults() {
+  clearTimeout(searchTimer);
+  searchTimer = null;
+  $("search-results").hidden = true;
+  $("search").blur();
+}
+
+function resetSearchInput() {
+  clearTimeout(searchTimer);
+  searchTimer = null;
+  $("search").value = "";
+  $("search-clear").hidden = true;
+  $("search-results").hidden = true;
+}
+
+// Search and the category view both narrow the map; anything but a search also empties the search box.
+function setFocus(next) {
+  focus = next;
+  if (next?.kind !== "search") resetSearchInput();
+  render();
+}
+
+const clearSearch = () => setFocus(null);
+
+let chipText = "";
+
+// The text is a live region, so it is rewritten only when it actually changes.
+function updateStatusChip(visibleCount) {
+  const chip = $("status-chip");
+  chip.hidden = !focus;
+  if (!focus) return;
+  let byFilters = 0;
+  let byFound = 0;
+  let main;
+  if (focus.kind === "progress") {
+    const name = categoryName(focus.cat);
+    main = visibleCount ? t("chip.left", { name, n: visibleCount }) : t("chip.allFound", { name });
+  } else {
+    // Found matches count as hidden by "Hide found" even in a hidden category: turning the category on wouldn't show them.
+    for (const l of focus.items) {
+      if (state.hideFound && state.found.has(l.id)) byFound++;
+      else if (state.hiddenCats.has(l.cat)) byFilters++;
+    }
+    main = t("chip.onMap", { n: visibleCount });
+  }
+  $("chip-show").hidden = !byFilters;
+  const notes = [byFilters && t("chip.hiddenFilters", { n: byFilters }), byFound && t("chip.hiddenFound", { n: byFound })].filter(Boolean).join(" ");
+  const next = `${main}|${notes}`;
+  if (next === chipText) return;
+  chipText = next;
+  $("status-text").innerHTML = `${escapeHtml(main)}${notes ? ` <span class="muted">${escapeHtml(notes)}</span>` : ""}`;
+}
+
+/* Small UI helpers */
+
+let toastTimer;
+let toastUndo = null;
+// A note that follows a visible Undo toast joins it instead of replacing it, so Undo stays reachable.
+function toast(text, undo) {
+  const el = $("toast");
+  clearTimeout(toastTimer);
+  const hide = () => {
+    el.classList.remove("show");
+    toastUndo = null;
+  };
+  if (!undo && toastUndo && el.classList.contains("show")) {
+    el.querySelector("span").textContent += ` · ${text}`;
+    toastTimer = setTimeout(hide, 5000);
+    return;
+  }
+  toastUndo = undo ?? null;
+  el.innerHTML = `<span>${escapeHtml(text)}</span>${undo ? `<button type="button" class="chip-btn">${escapeHtml(t("toast.undo"))}</button>` : ""}`;
+  el.querySelector("button")?.addEventListener("click", () => {
+    clearTimeout(toastTimer);
+    hide();
+    undo();
+  });
+  el.classList.add("show");
+  toastTimer = setTimeout(hide, undo ? 5000 : 1800);
+}
+
+// Slides a bottom sheet down from wherever it is, then runs done(); reopening removes .closing and cancels it.
+function slideOut(panel, done) {
+  panel.classList.remove("dragging");
+  panel.style.translate = "";
+  if (panel.classList.contains("closing")) return;
+  panel.classList.add("closing");
+  let timer;
+  const finish = (e) => {
+    if (e && (e.target !== panel || e.propertyName !== "translate")) return;
+    clearTimeout(timer);
+    panel.removeEventListener("transitionend", finish);
+    if (!panel.classList.contains("closing")) return;
+    panel.classList.remove("closing");
+    done();
+  };
+  panel.addEventListener("transitionend", finish);
+  timer = setTimeout(finish, 450);
+}
+
+// Safari has no transition for leaving the top layer, so the sheet slides out while still open and closes after.
+function closeSheet(dialog) {
+  if (dialog.open) slideOut(dialog, () => dialog.close());
+}
+
+function openSheet(dialog) {
+  dialog.classList.remove("closing", "dragging");
+  dialog.style.translate = "";
+  if (!dialog.open) dialog.showModal();
+}
+
+// Swipe the grabber down to close a bottom sheet.
+function enableDragToClose(panel, handle, close) {
+  let startY = null;
+  handle.addEventListener("pointerdown", (e) => {
+    startY = e.clientY;
+    handle.setPointerCapture(e.pointerId);
+    panel.classList.add("dragging");
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (startY === null) return;
+    panel.style.translate = `0 ${Math.max(0, e.clientY - startY)}px`;
+  });
+  const end = (e) => {
+    if (startY === null) return;
+    const dy = e.clientY - startY;
+    startY = null;
+    panel.classList.remove("dragging");
+    panel.style.translate = "";
+    if (dy > 70) close();
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  // Closing the sheet mid-drag drops the capture without a pointerup.
+  handle.addEventListener("lostpointercapture", end);
+}
+
+function closeDialog(dialog) {
+  if (dialog.classList.contains("sheet")) closeSheet(dialog);
+  else dialog.close();
+}
+
+function polyfillDialogs() {
+  // Native close requests (Escape, light dismiss, command buttons) become the animated close where they can be cancelled.
+  for (const sheet of document.querySelectorAll("dialog.sheet")) {
+    sheet.addEventListener("cancel", (e) => {
+      if (!e.cancelable) return;
+      e.preventDefault();
+      closeSheet(sheet);
+    });
+    sheet.addEventListener("command", (e) => {
+      if (e.command !== "close") return;
+      e.preventDefault();
+      closeSheet(sheet);
+    });
+  }
+  if (!("commandForElement" in HTMLButtonElement.prototype)) {
+    for (const btn of document.querySelectorAll('button[command="close"][commandfor]')) {
+      btn.addEventListener("click", () => closeDialog($(btn.getAttribute("commandfor"))));
+    }
+  }
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    // Test the pointer position: the dialog is also the event target for its own padding.
+    const outside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (e) => (pressedOutside = outside(e, dialog)));
+      dialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && outside(e, dialog)) closeDialog(dialog);
+      });
+    }
+  }
+}
+
+function trackVisualViewport() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const update = () => {
+    document.documentElement.style.setProperty("--vvh", `${vv.height}px`);
+    // iOS 26.0 can leave the page shifted after the keyboard closes; snap back once the viewport is full height.
+    if (innerHeight - vv.height < 100) scrollTo(0, 0);
+  };
+  vv.addEventListener("resize", update);
+  vv.addEventListener("scroll", update);
+  $("search").addEventListener("blur", () => {
+    update();
+    setTimeout(update, 400);
+  });
+  update();
+}
+
+/* Progress link */
+
+async function copyProgressLink() {
+  if (!state.found.size) return toast(t("progress.none"));
+  const link = progressLink(state.found);
+  try {
+    // A promised ClipboardItem keeps Safari's user-gesture permission across the async encoding.
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": link.then((url) => new Blob([url], { type: "text/plain" })) })]);
+    } else {
+      await navigator.clipboard.writeText(await link);
+    }
+    toast(t("progress.copied"));
+  } catch {
+    prompt(t("progress.copyManual"), await link);
+  }
+}
+
+async function pasteProgressLink() {
+  const text = prompt(t("progress.pastePrompt"));
+  if (!text) return;
+  const ids = await parseProgress(text);
+  if (ids) mergeProgress(ids, false);
+  else toast(t("progress.invalid"));
+}
+
+async function importProgressFromHash() {
+  const hash = location.hash;
+  if (!/[#&]found=/.test(hash)) return;
+  // Cleared before parsing, so a link that crashes the page isn't parsed again on the next launch.
+  history.replaceState(null, "", location.pathname + location.search);
+  const ids = await parseProgress(hash);
+  if (ids) mergeProgress(ids, true);
+  else toast(t("progress.invalid"));
+}
+
+// Only ids of loaded locations are taken, so a stale or crafted link can't add phantom progress.
+function mergeProgress(ids, ask) {
+  const fresh = [...new Set(ids)].filter((id) => byId.has(id) && !state.found.has(id));
+  if (!fresh.length) return toast(t("progress.nothingNew"));
+  if (ask && !confirm(t("progress.confirm", { n: fresh.length }))) return;
+  for (const id of fresh) state.found.add(id);
+  save();
+  render();
+  toast(t("progress.imported", { n: fresh.length }));
+}
+
+function setupInstallHint() {
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (standalone || !ios || state.installHintDismissed) return;
+  $("install-hint").hidden = false;
+  $("install-hint-close").addEventListener("click", () => {
+    $("install-hint").hidden = true;
+    state.installHintDismissed = true;
+    save();
+  });
+}
+
+function wireUi() {
+  $("btn-filters").addEventListener("click", () => {
+    closeDetails();
+    openSheet($("filters"));
+  });
+  $("btn-progress").addEventListener("click", () => {
+    closeDetails();
+    renderProgress();
+    openSheet($("progress-sheet"));
+  });
+  $("stats-groups").addEventListener("click", (e) => {
+    const key = e.target.closest("[data-stat]")?.dataset.stat;
+    if (key) focusCategory(key);
+  });
+  $("btn-found").addEventListener("click", () => setHideFound(!state.hideFound));
+  $("hide-found").addEventListener("change", (e) => setHideFound(e.target.checked));
+  $("btn-style").addEventListener("click", () => setStyle(state.style === "night" ? "day" : "night"));
+  $("btn-reset").addEventListener("click", () => map.fitBounds(ISLAND_BOUNDS, { padding: overviewPadding(), duration: 700 }));
+  $("show-all").addEventListener("click", () => setAllCategories(true));
+  $("hide-all").addEventListener("click", () => setAllCategories(false));
+  $("progress-copy").addEventListener("click", copyProgressLink);
+  $("progress-paste").addEventListener("click", pasteProgressLink);
+  $("chip-reset").addEventListener("click", clearSearch);
+  $("chip-show").addEventListener("click", showFilteredMatches);
+  $("viewer-zoom").addEventListener("click", toggleViewerZoom);
+
+  $("details-close").addEventListener("click", closeDetails);
+  $("details-found").addEventListener("click", () => selectedId && toggleFound(selectedId));
+  $("details-next-near").addEventListener("click", nextNearby);
+  $("details-next-cat").addEventListener("click", nextInCategory);
+  $("details-desc-toggle").addEventListener("click", () => {
+    showOriginal = !showOriginal;
+    const loc = byId.get(selectedId);
+    if (loc) fillDescription(loc);
+  });
+  $("details-hide-cat").addEventListener("click", () => {
+    const cat = byId.get(selectedId)?.cat;
+    if (!cat) return;
+    const previousFocus = focus;
+    hideCategories([cat]);
+    const endedFocus = focus !== previousFocus ? previousFocus : null;
+    save();
+    closeDetails();
+    render();
+    toast(t("toast.catHidden", { name: categoryName(cat) }), () => {
+      state.hiddenCats.delete(cat);
+      if (endedFocus && !focus) focus = endedFocus;
+      save();
+      render();
+    });
+  });
+  wireFilters();
+  for (const radio of document.querySelectorAll('input[name="lang"]')) {
+    radio.addEventListener("change", () => setLanguage(radio.value));
+  }
+  enableDragToClose($("details"), $("details").querySelector(".grabber"), () => slideOut($("details"), closeDetails));
+  for (const sheet of document.querySelectorAll("dialog.sheet")) {
+    enableDragToClose(sheet, sheet.querySelector(".grabber"), () => closeSheet(sheet));
+  }
+
+  const input = $("search");
+  input.addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => runSearch(input.value), 120);
+  });
+  input.addEventListener("focus", () => {
+    cancelPendingOpen();
+    document.body.classList.add("searching");
+    closeDetails();
+    if (input.value.trim()) runSearch(input.value);
+  });
+  $("search-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    runSearch(input.value);
+    showAllMatches();
+  });
+  $("search-clear").addEventListener("click", () => {
+    clearSearch();
+    input.focus();
+  });
+  input.addEventListener("blur", () => document.body.classList.remove("searching"));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideResults();
+  });
+  // Blurring closes the iOS keyboard and brings the dock back.
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".topbar")) return;
+    // A query typed just before the tap still reaches the map, but its results list stays closed.
+    if (searchTimer) runSearch(input.value);
+    $("search-results").hidden = true;
+    if (document.activeElement === input) input.blur();
+  });
+}
+
+function setLanguage(lang) {
+  state.lang = setLang(lang);
+  save();
+  applyLanguage();
+  loadTranslationsIfNeeded();
+}
+
+// Redraws all language-dependent text; parts built from location data wait until the map is ready.
+function applyLanguage() {
+  applyStatic();
+  for (const radio of document.querySelectorAll('input[name="lang"]')) radio.checked = radio.value === state.lang;
+  updateStyleButton();
+  if (!map?.getSource("pins")) return;
+  buildFilters();
+  render();
+  if (dataInfo) $("data-info").textContent = t("data.info", dataInfo);
+  const loc = byId.get(selectedId);
+  if (loc) fillDetails(loc);
+  const query = $("search").value;
+  if (!$("search-results").hidden && query.trim()) {
+    const result = search(locations, query);
+    if (result) renderResults(result);
+  }
+}
+
+async function start() {
+  state.lang = setLang(state.lang);
+  applyLanguage();
+  fillIcons();
+  polyfillDialogs();
+  trackVisualViewport();
+  document.documentElement.dataset.style = state.style;
+  wireUi();
+  try {
+    const [{ live, districts }] = await Promise.all([loadData(), createMap()]);
+    await addIcons();
+    addDistrictLabels(districts);
+    buildFilters();
+    setStyle(state.style);
+    render();
+    dataInfo = { n: locations.length, live };
+    $("data-info").textContent = t("data.info", dataInfo);
+    $("loading").classList.add("done");
+    setupInstallHint();
+    requestPersistence();
+    loadTranslationsIfNeeded();
+    await importProgressFromHash();
+    addEventListener("hashchange", importProgressFromHash);
+  } catch (err) {
+    console.error(err);
+    const el = $("loading");
+    el.classList.add("error");
+    el.dataset.i18n = "loading.error";
+    el.textContent = t("loading.error");
+  }
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Service worker:", err));
+}
+
+start();

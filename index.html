@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Leonida Map</title>
+  <meta name="description" content="GTA 6 map: collectibles, activities and places of Leonida with filters, search and found markers." data-i18n-content="meta.description">
+  <meta name="theme-color" content="#070a14">
+  <meta name="color-scheme" content="dark">
+
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Leonida">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="apple-touch-startup-image" href="icons/splash-1206x2622.png"
+        media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+  <link rel="apple-touch-startup-image" href="icons/splash-1320x2868.png"
+        media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+
+  <link rel="modulepreload" href="vendor/maplibre/maplibre-gl.mjs">
+  <link rel="stylesheet" href="vendor/maplibre/maplibre-gl.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <main id="map" role="region" aria-label="Map of Leonida" data-i18n-aria-label="map.label"></main>
+
+  <header class="topbar">
+    <form class="search" role="search" id="search-form">
+      <span class="search-icon" data-icon="search" aria-hidden="true"></span>
+      <input id="search" type="search" placeholder="Search: card, safe, bar…" data-i18n-placeholder="search.placeholder" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search the map" data-i18n-aria-label="search.label" aria-controls="search-results">
+      <button type="button" class="icon-btn clear" id="search-clear" aria-label="Clear search" data-i18n-aria-label="search.clear" hidden><span data-icon="x" aria-hidden="true"></span></button>
+    </form>
+    <div class="search-results" id="search-results" role="region" aria-label="Search results" data-i18n-aria-label="search.results" hidden></div>
+    <div class="status-chip" id="status-chip" hidden>
+      <span id="status-text" role="status"></span>
+      <span class="chip-actions">
+        <button type="button" class="chip-btn" id="chip-show" data-i18n="chip.show" hidden>Show them</button>
+        <button type="button" class="chip-btn" id="chip-reset" data-i18n="chip.reset">Reset</button>
+      </span>
+    </div>
+  </header>
+
+  <nav class="dock" aria-label="Map controls" data-i18n-aria-label="dock.label">
+    <button type="button" class="dock-btn" id="btn-filters" aria-haspopup="dialog">
+      <span data-icon="sliders-horizontal" aria-hidden="true"></span>
+      <span class="dock-label" data-i18n="dock.filters">Filters</span>
+      <span class="badge" id="filters-badge" hidden></span>
+    </button>
+    <button type="button" class="dock-btn" id="btn-progress" aria-haspopup="dialog">
+      <span data-icon="trophy" aria-hidden="true"></span>
+      <span class="dock-label" data-i18n="dock.progress">Progress</span>
+    </button>
+    <button type="button" class="dock-btn" id="btn-found" aria-pressed="false">
+      <span data-icon="eye" aria-hidden="true"></span>
+      <span class="dock-label" data-i18n="dock.found">Found</span>
+    </button>
+    <button type="button" class="dock-btn" id="btn-style" aria-pressed="false">
+      <span data-icon="moon" aria-hidden="true"></span>
+      <span class="dock-label">Night</span>
+    </button>
+    <button type="button" class="dock-btn" id="btn-reset">
+      <span data-icon="locate-fixed" aria-hidden="true"></span>
+      <span class="dock-label" data-i18n="dock.reset">Whole map</span>
+    </button>
+  </nav>
+
+  <section class="details" id="details" aria-labelledby="details-title" hidden>
+    <div class="grabber" aria-hidden="true"></div>
+    <button type="button" class="icon-btn details-close" id="details-close" aria-label="Close" data-i18n-aria-label="details.close"><span data-icon="x" aria-hidden="true"></span></button>
+    <div class="details-scroll">
+      <figure class="shot" id="details-shot"></figure>
+      <div class="details-body">
+        <p class="cat-chip" id="details-cat"></p>
+        <h2 id="details-title" tabindex="-1"></h2>
+        <p class="meta" id="details-meta"></p>
+        <p class="desc" id="details-desc"></p>
+        <div class="desc mg-desc" id="details-mg" hidden></div>
+        <button type="button" class="text-btn desc-toggle" id="details-desc-toggle" hidden></button>
+      </div>
+    </div>
+    <div class="details-actions">
+      <button type="button" class="btn primary" id="details-found"></button>
+      <button type="button" class="btn next" id="details-next-near"><span data-icon="navigation" aria-hidden="true"></span><span data-i18n="details.nextNear">Next nearby</span></button>
+      <button type="button" class="btn next" id="details-next-cat"><span data-icon="skip-forward" aria-hidden="true"></span><span data-i18n="details.nextCat">Next in category</span></button>
+      <button type="button" class="text-btn" id="details-hide-cat" data-i18n="details.hideCat">Hide category</button>
+    </div>
+  </section>
+
+  <dialog class="sheet" id="filters" aria-labelledby="filters-title" closedby="any">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h1 id="filters-title" data-i18n="filters.title">Filters</h1>
+      <div class="lang-switch" role="radiogroup" aria-label="Language" data-i18n-aria-label="lang.label">
+        <label><input type="radio" name="lang" value="en" aria-label="English" lang="en"><span aria-hidden="true">EN</span></label>
+        <label><input type="radio" name="lang" value="ru" aria-label="Русский" lang="ru"><span aria-hidden="true">RU</span></label>
+      </div>
+      <button type="button" class="icon-btn" command="close" commandfor="filters" id="filters-close" autofocus aria-label="Close" data-i18n-aria-label="filters.close"><span data-icon="x" aria-hidden="true"></span></button>
+    </div>
+    <div class="sheet-tools">
+      <button type="button" class="btn small" id="show-all" data-i18n="filters.showAll">Show all</button>
+      <button type="button" class="btn small ghost" id="hide-all" data-i18n="filters.hideAll">Hide all</button>
+    </div>
+    <label class="switch-row">
+      <span>
+        <strong data-i18n="filters.hideFound">Hide found</strong>
+        <small id="progress-text"></small>
+      </span>
+      <input type="checkbox" switch id="hide-found">
+    </label>
+    <div class="progress" aria-hidden="true"><span id="progress-bar"></span></div>
+    <section class="transfer">
+      <p data-i18n="progress.hint">Safari and the Home Screen app keep progress separately. Copy the link in one and paste it in the other.</p>
+      <div class="sheet-tools">
+        <button type="button" class="btn small ghost" id="progress-copy" data-i18n="progress.copy">Copy progress link</button>
+        <button type="button" class="btn small ghost" id="progress-paste" data-i18n="progress.paste">Paste link</button>
+      </div>
+    </section>
+    <div class="groups" id="groups"></div>
+    <footer class="credits">
+      <p><span data-i18n="credits.data">Data, tiles and screenshots:</span> <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>
+        (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)<span data-i18n="credits.community">, by the player community.</span>
+        <span data-i18n="credits.names">Category names follow the source data.</span> <span data-i18n="credits.icons">Icons:</span> <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
+      <p data-i18n="credits.unofficial">Unofficial fan-made map, not affiliated with Rockstar Games.</p>
+      <p id="data-info"></p>
+    </footer>
+  </dialog>
+
+  <dialog class="sheet" id="progress-sheet" aria-labelledby="progress-title" closedby="any">
+    <div class="grabber" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h1 id="progress-title" data-i18n="stats.title">Progress</h1>
+      <button type="button" class="icon-btn" command="close" commandfor="progress-sheet" autofocus aria-label="Close" data-i18n-aria-label="stats.close"><span data-icon="x" aria-hidden="true"></span></button>
+    </div>
+    <div class="stats-total">
+      <strong id="stats-text"></strong>
+      <small data-i18n="stats.hint">Tap a category to see what's left of it on the map.</small>
+      <div class="progress" aria-hidden="true"><span id="stats-bar"></span></div>
+    </div>
+    <div class="groups" id="stats-groups"></div>
+  </dialog>
+
+  <dialog class="viewer" id="viewer" aria-label="Screenshot" data-i18n-aria-label="viewer.label" closedby="any">
+    <button type="button" class="viewer-zoom" id="viewer-zoom" aria-label="Zoom in" data-i18n-aria-label="viewer.zoomIn"><img id="viewer-img" alt="" crossorigin="anonymous"></button>
+    <button type="button" class="icon-btn viewer-close" command="close" commandfor="viewer" aria-label="Close" data-i18n-aria-label="viewer.close"><span data-icon="x" aria-hidden="true"></span></button>
+  </dialog>
+
+  <aside class="install-hint" id="install-hint" hidden>
+    <p><strong data-i18n="install.title">Install as an app.</strong> <span data-i18n="install.lead">In Safari tap</span> <span class="kbd">⋯</span> → <span class="kbd"><span data-icon="share" aria-hidden="true"></span> <span data-i18n="install.share">Share</span></span> → <span class="kbd"><span data-icon="square-plus" aria-hidden="true"></span> <span data-i18n="install.addHome">Add to Home Screen</span></span>. <span data-i18n="install.progress">Progress marked in Safari doesn't carry over by itself: move it with Filters → Copy progress link.</span></p>
+    <button type="button" class="icon-btn" id="install-hint-close" aria-label="Hide hint" data-i18n-aria-label="install.close"><span data-icon="x" aria-hidden="true"></span></button>
+  </aside>
+
+  <div class="toast" id="toast" role="status"></div>
+  <div class="loading" id="loading" role="status" data-i18n="loading">Loading map…</div>
+</body>
+</html>

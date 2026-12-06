@@ -1,0 +1,279 @@
+export const LANGS = ["en", "ru"];
+export const DEFAULT_LANG = "en";
+
+// Russian noun form for a count: 1 метка, 2 метки, 5 меток, 21 метка, 11 меток.
+export function pluralRu(n, one, few, many) {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+const pluralEn = (n, one, other) => (n === 1 ? one : other);
+
+// Values are plain strings, or functions of params for text with numbers or names in it.
+const STRINGS = {
+  en: {
+    "doc.title": "Leonida Map",
+    "meta.description": "GTA 6 map: collectibles, activities and places of Leonida with filters, search and found markers.",
+    "map.label": "Map of Leonida",
+    "loading": "Loading map…",
+    "loading.error": "Couldn't load the map. Check your connection and open the app again.",
+
+    "search.placeholder": "Search: card, safe, bar…",
+    "search.label": "Search the map",
+    "search.clear": "Clear search",
+    "search.results": "Search results",
+    "search.empty": "Nothing found. Try another word, such as “card”, “safe” or a district name.",
+    "search.showAll": ({ n }) => `Show all ${n} matches on the map`,
+    "search.inDescriptions": "(found in descriptions)",
+    "search.items": ({ n }) => `${n} ${pluralEn(n, "location", "locations")}`,
+    "search.more": ({ n }) => `And ${n} more. Try a narrower search.`,
+
+    "chip.onMap": ({ n }) => `On map: ${n}`,
+    "chip.hiddenFound": ({ n }) => `(${n} found and hidden)`,
+    "chip.hiddenFilters": ({ n }) => `(${n} hidden by filters)`,
+    "chip.show": "Show them",
+    "chip.reset": "Reset",
+    "chip.left": ({ name, n }) => `${name}: ${n} left`,
+    "chip.allFound": ({ name }) => `${name}: all found`,
+
+    "dock.label": "Map controls",
+    "dock.filters": "Filters",
+    "dock.progress": "Progress",
+    "dock.found": "Found",
+    "dock.night": "Night",
+    "dock.day": "Day",
+    "dock.reset": "Whole map",
+    "found.hiddenAria": "Found items hidden. Show found items",
+    "found.shownAria": "Found items shown. Hide found items",
+    "filters.allAria": "Filters: all categories shown",
+    "filters.someAria": ({ shown, total }) => `Filters: ${shown} of ${total} categories shown`,
+
+    "details.close": "Close",
+    "details.openShot": "Open full screenshot",
+    "details.shotAlt": ({ name }) => `Screenshot: ${name}`,
+    "details.noDesc": "No description yet.",
+    "details.markFound": "Mark as found",
+    "details.found": "Found",
+    "details.hideCat": "Hide category",
+    "details.nextNear": "Next nearby",
+    "details.nextCat": "Next in category",
+    "details.original": "Original",
+    "details.translation": "Translation",
+    "details.mgSource": "From Map Genie",
+
+    "toast.foundHidden": "Marked as found and hidden",
+    "toast.undo": "Undo",
+    "toast.foundHiddenAll": "Found items hidden",
+    "toast.foundShownAll": "Found items shown",
+    "toast.catHidden": ({ name }) => `Hidden: ${name}`,
+    "toast.catsShown": ({ n }) => `Turned on ${n} ${pluralEn(n, "category", "categories")}`,
+    "toast.allFound": "All found!",
+    "toast.noneNear": "No more unfound locations on the map",
+    "toast.noneInCat": ({ name }) => `Everything in ${name} is found`,
+    "toast.catShown": ({ name }) => `Turned on: ${name}`,
+    "toast.searchReset": "Search reset",
+    "toast.focusReset": "Category view reset",
+    "toast.lastOne": "This is the last one left",
+    "toast.foundInView": "The category view always hides found items",
+
+    "stats.title": "Progress",
+    "stats.close": "Close",
+    "stats.hint": "Tap a category to see what's left of it on the map.",
+    "stats.overall": ({ found, total, pct }) => `Found ${found} of ${total} · ${pct}%`,
+    "stats.groupCount": ({ found, total, pct }) => `${found}/${total} · ${pct}%`,
+    "stats.rowAria": ({ name, found, total, done }) => `${name}: ${found} of ${total} found${done ? ", complete" : ""}`,
+
+    "filters.title": "Filters",
+    "filters.close": "Close",
+    "filters.showAll": "Show all",
+    "filters.hideAll": "Hide all",
+    "filters.hideFound": "Hide found",
+    "filters.progress": ({ found, total }) => `Found ${found} of ${total}`,
+    "filters.groupCount": ({ shown, total }) => `${shown} of ${total}`,
+    "filters.hideGroup": "Hide group",
+    "filters.showGroup": "Show group",
+    "lang.label": "Language",
+
+    "progress.hint": "Safari and the Home Screen app keep progress separately. Copy the link in one and paste it in the other.",
+    "progress.copy": "Copy progress link",
+    "progress.paste": "Paste link",
+    "progress.none": "Nothing is marked as found yet",
+    "progress.copied": "Progress link copied",
+    "progress.copyManual": "Copy this link:",
+    "progress.pastePrompt": "Paste a progress link:",
+    "progress.invalid": "This link has no progress in it",
+    "progress.nothingNew": "Everything from the link is already marked",
+    "progress.confirm": ({ n }) => `The link has ${n} found ${pluralEn(n, "location", "locations")} not marked here yet. Add them to your progress?`,
+    "progress.imported": ({ n }) => `Added ${n} found ${pluralEn(n, "location", "locations")}`,
+
+    "credits.data": "Data, tiles and screenshots:",
+    "credits.community": ", by the player community.",
+    "credits.names": "Category names follow the source data.",
+    "credits.icons": "Icons:",
+    "credits.unofficial": "Unofficial fan-made map, not affiliated with Rockstar Games.",
+    "data.info": ({ n, live }) =>
+      `${n} ${pluralEn(n, "pin", "pins")}. ${live ? "Fresh data loaded from the network." : "Offline: showing the saved data snapshot."}`,
+
+    "viewer.label": "Screenshot",
+    "viewer.close": "Close",
+    "viewer.zoomIn": "Zoom in",
+    "viewer.zoomOut": "Fit to screen",
+
+    "install.title": "Install as an app.",
+    "install.lead": "In Safari tap",
+    "install.share": "Share",
+    "install.addHome": "Add to Home Screen",
+    "install.close": "Hide hint",
+    "install.progress": "Progress marked in Safari doesn't carry over by itself: move it with Filters → Copy progress link.",
+  },
+
+  ru: {
+    "doc.title": "Карта Леониды",
+    "meta.description": "Карта GTA 6: коллекционные предметы, активности и места Леониды с фильтрами, поиском и отметками найденного.",
+    "map.label": "Карта Леониды",
+    "loading": "Загружаю карту…",
+    "loading.error": "Не удалось загрузить карту. Проверьте интернет и откройте приложение ещё раз.",
+
+    "search.placeholder": "Поиск: карточки, сейф, бар…",
+    "search.label": "Поиск по карте",
+    "search.clear": "Очистить поиск",
+    "search.results": "Результаты поиска",
+    "search.empty": "Ничего не нашлось. Попробуйте другое слово, например «card», «safe» или название района.",
+    "search.showAll": ({ n }) => `Показать все совпадения на карте · ${n}`,
+    "search.inDescriptions": "(найдено в описаниях)",
+    "search.items": ({ n }) => `${n} ${pluralRu(n, "метка", "метки", "меток")}`,
+    "search.more": ({ n }) => `И ещё ${n}. Уточните запрос.`,
+
+    "chip.onMap": ({ n }) => `На карте: ${n}`,
+    "chip.hiddenFound": ({ n }) => `(${n} найдено и скрыто)`,
+    "chip.hiddenFilters": ({ n }) => `(${n} скрыто фильтрами)`,
+    "chip.show": "Показать",
+    "chip.reset": "Сбросить",
+    "chip.left": ({ name, n }) => `${name}: осталось ${n}`,
+    "chip.allFound": ({ name }) => `${name}: всё найдено`,
+
+    "dock.label": "Управление картой",
+    "dock.filters": "Фильтры",
+    "dock.progress": "Прогресс",
+    "dock.found": "Найденное",
+    "dock.night": "Ночь",
+    "dock.day": "День",
+    "dock.reset": "Вся карта",
+    "found.hiddenAria": "Найденное скрыто. Показать найденное",
+    "found.shownAria": "Найденное видно. Скрыть найденное",
+    "filters.allAria": "Фильтры: показаны все категории",
+    "filters.someAria": ({ shown, total }) =>
+      `Фильтры: показано ${shown} из ${total} ${pluralRu(total, "категории", "категорий", "категорий")}`,
+
+    "details.close": "Закрыть",
+    "details.openShot": "Открыть скриншот целиком",
+    "details.shotAlt": ({ name }) => `Скриншот: ${name}`,
+    "details.noDesc": "Описания пока нет.",
+    "details.markFound": "Отметить найденным",
+    "details.found": "Найдено",
+    "details.hideCat": "Скрыть категорию",
+    "details.nextNear": "Ближайшая рядом",
+    "details.nextCat": "Следующая в категории",
+    "details.original": "Оригинал",
+    "details.translation": "Перевод",
+    "details.mgSource": "Из Map Genie",
+
+    "toast.foundHidden": "Отмечено найденным и скрыто",
+    "toast.undo": "Отменить",
+    "toast.foundHiddenAll": "Найденное скрыто",
+    "toast.foundShownAll": "Найденное показано",
+    "toast.catHidden": ({ name }) => `Скрыто: ${name}`,
+    "toast.catsShown": ({ n }) => `Включено категорий: ${n}`,
+    "toast.allFound": "Всё найдено!",
+    "toast.noneNear": "На карте больше нет ненайденных меток",
+    "toast.noneInCat": ({ name }) => `В категории «${name}» всё найдено`,
+    "toast.catShown": ({ name }) => `Включена категория: ${name}`,
+    "toast.searchReset": "Поиск сброшен",
+    "toast.focusReset": "Показ категории сброшен",
+    "toast.lastOne": "Это последняя ненайденная",
+    "toast.foundInView": "В показе категории найденное всегда скрыто",
+
+    "stats.title": "Прогресс",
+    "stats.close": "Закрыть",
+    "stats.hint": "Нажмите на категорию, чтобы увидеть на карте, что осталось найти.",
+    "stats.overall": ({ found, total, pct }) => `Найдено ${found} из ${total} · ${pct}%`,
+    "stats.groupCount": ({ found, total, pct }) => `${found}/${total} · ${pct}%`,
+    "stats.rowAria": ({ name, found, total, done }) => `${name}: найдено ${found} из ${total}${done ? ", всё найдено" : ""}`,
+
+    "filters.title": "Фильтры",
+    "filters.close": "Закрыть",
+    "filters.showAll": "Показать все",
+    "filters.hideAll": "Скрыть все",
+    "filters.hideFound": "Скрывать найденное",
+    "filters.progress": ({ found, total }) => `Найдено ${found} из ${total}`,
+    "filters.groupCount": ({ shown, total }) => `${shown} из ${total}`,
+    "filters.hideGroup": "Скрыть группу",
+    "filters.showGroup": "Показать группу",
+    "lang.label": "Язык",
+
+    "progress.hint": "Safari и приложение на экране «Домой» хранят прогресс отдельно. Скопируйте ссылку в одном и вставьте в другом.",
+    "progress.copy": "Копировать ссылку",
+    "progress.paste": "Вставить ссылку",
+    "progress.none": "Пока ничего не отмечено найденным",
+    "progress.copied": "Ссылка с прогрессом скопирована",
+    "progress.copyManual": "Скопируйте ссылку:",
+    "progress.pastePrompt": "Вставьте ссылку с прогрессом:",
+    "progress.invalid": "В ссылке нет данных о прогрессе",
+    "progress.nothingNew": "Всё из ссылки уже отмечено",
+    "progress.confirm": ({ n }) =>
+      `В ссылке ${n} ${pluralRu(n, "найденная метка", "найденные метки", "найденных меток")}, которых здесь ещё нет. Добавить их к вашему прогрессу?`,
+    "progress.imported": ({ n }) => `Добавлено к прогрессу: ${n}`,
+
+    "credits.data": "Данные, тайлы и скриншоты:",
+    "credits.community": ", сообщество игроков.",
+    "credits.names": "Названия категорий переведены.",
+    "credits.icons": "Иконки:",
+    "credits.unofficial": "Неофициальная фанатская карта, не связана с Rockstar Games.",
+    "data.info": ({ n, live }) =>
+      `${n} ${pluralRu(n, "метка", "метки", "меток")}. ${live ? "Данные свежие, загружены из сети." : "Нет сети: показан сохранённый снимок данных."}`,
+
+    "viewer.label": "Скриншот",
+    "viewer.close": "Закрыть",
+    "viewer.zoomIn": "Увеличить",
+    "viewer.zoomOut": "Вписать в экран",
+
+    "install.title": "Установите как приложение.",
+    "install.lead": "В Safari нажмите",
+    "install.share": "Поделиться",
+    "install.addHome": "На экран «Домой»",
+    "install.close": "Скрыть подсказку",
+    "install.progress": "Прогресс из Safari не переносится сам: используйте «Фильтры» → «Копировать ссылку».",
+  },
+};
+
+let current = DEFAULT_LANG;
+
+export const getLang = () => current;
+
+export function setLang(lang) {
+  current = LANGS.includes(lang) ? lang : DEFAULT_LANG;
+  return current;
+}
+
+export function t(key, params = {}) {
+  const value = STRINGS[current][key] ?? STRINGS[DEFAULT_LANG][key] ?? key;
+  return typeof value === "function" ? value(params) : value;
+}
+
+// Picks the current language from a { en, ru } name.
+export const localized = (name) => name?.[current] ?? name?.[DEFAULT_LANG] ?? "";
+
+const ATTRS = ["aria-label", "placeholder", "title", "alt", "content"];
+
+// Fills elements marked with data-i18n (text) and data-i18n-<attr> (attribute) from the current language.
+export function applyStatic(root = document) {
+  for (const el of root.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+  for (const attr of ATTRS) {
+    for (const el of root.querySelectorAll(`[data-i18n-${attr}]`)) el.setAttribute(attr, t(el.getAttribute(`data-i18n-${attr}`)));
+  }
+  document.documentElement.lang = current;
+  document.title = t("doc.title");
+}
