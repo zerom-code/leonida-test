@@ -535,6 +535,11 @@ dialog:modal { overscroll-behavior: contain; }
 .sheet-tools .btn { padding-block: 4px; line-height: 1.2; text-align: center; }
 .transfer { margin-block-start: 14px; }
 .transfer p { margin: 0 4px; color: var(--muted); font-size: 13px; }
+.together { margin-block-start: 18px; }
+.together h2 { margin: 0 0 6px; font-size: 18px; font-weight: 800; letter-spacing: -0.01em; }
+.together p { margin: 0 4px; color: var(--muted); font-size: 13px; }
+.together.on p::before { content: ""; display: inline-block; inline-size: 8px; block-size: 8px; margin-inline-end: 6px; border-radius: 50%; background: var(--muted); vertical-align: 1px; }
+.together.online p::before { background: #3ddc84; }
 
 .switch-row {
   display: flex;
@@ -1196,7 +1201,7 @@ html[data-theme="atlas"] {
   --panel-head: rgb(247 242 233 / 0.98);
   --radius: 16px;
 }
-html[data-theme="atlas"] :is(.sheet-head h1, .details h2, .group-head h2, .theme-pick h2, .loading-title) {
+html[data-theme="atlas"] :is(.sheet-head h1, .details h2, .group-head h2, .theme-pick h2, .together h2, .loading-title) {
   font-family: ui-serif, "New York", "Iowan Old Style", Georgia, serif;
   letter-spacing: -0.01em;
 }

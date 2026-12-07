@@ -1,4 +1,4 @@
-const VERSION = "v20";
+const VERSION = "v21";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = "data";
 const MEDIA_CACHE = "media";
@@ -17,6 +17,7 @@ const SHELL = [
   "js/main.js",
   "js/motion.js",
   "js/pmtiles.js",
+  "js/sync.js",
   "js/reference.js",
   "js/categories.js",
   "js/coords.js",

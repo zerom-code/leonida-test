@@ -72,7 +72,8 @@ const nearest = (loc, list) => {
 // Returns { locations, aliases, subs }: reference items added where the live data lacks them, live pins a reference item
 // claims moved into its category, second pins of one object dropped, and the rest of a reference category's pins
 // moved to UNCONFIRMED. A live location keeps its id when it is claimed, so found marks stay; aliases maps the id of
-// every dropped pin to the pin that stands for the same object, so its found mark can move there; subs maps a category
+// every dropped pin, and of every reference item a live pin stands for, to the pin kept for that object, so its found
+// mark can move there; subs maps a category
 // to its subcategories (card sets, gangs) in the order the reference lists them.
 // makeLocation(item, cat, source) builds a location for a reference item.
 export function applyReference(locations, reference, makeLocation) {
@@ -112,6 +113,8 @@ export function applyReference(locations, reference, makeLocation) {
       const loc = standsFor.get(j);
       if (loc) {
         if (it.sub) loc.sub = it.sub;
+        // The item's own id (mg-… for Map Genie) leads to the pin, so progress kept by those ids carries over.
+        aliases.set(it.id, loc.id);
         return;
       }
       const made = makeLocation(it, cat, def.source);

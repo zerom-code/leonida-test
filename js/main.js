@@ -8,6 +8,7 @@ import { applyStatic, getLang, localized, setLang, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { groupResults, indexLocations, reindexDescriptions, search } from "./search.js";
 import { parseProgress, progressLink, requestPersistence, save, state, THEMES } from "./store.js";
+import { inRoom, inviteLink, joinRoom, leaveRoom, recordMark, roomFromText, startSync, syncStatus } from "./sync.js";
 import { countUp, endLoadingGround, foundRing, hasIsland, hideHalo, irisSwitch, mountLoadingGround, reducedMotion, replay, showHalo } from "./motion.js";
 
 const SOURCE = "https://fbritoferreira.github.io/gta6/";
@@ -666,6 +667,7 @@ function toggleFound(id) {
   if (wasFound) state.found.delete(id);
   else state.found.add(id);
   save();
+  recordMark(id, !wasFound);
   render();
   if (selectedId === id) {
     updateFoundButton();
@@ -1476,10 +1478,101 @@ function mergeProgress(ids, ask) {
   const fresh = [...new Set(ids.map((id) => aliases.get(id) ?? id))].filter((id) => byId.has(id) && !state.found.has(id));
   if (!fresh.length) return toast(t("progress.nothingNew"));
   if (ask && !confirm(t("progress.confirm", { n: fresh.length }))) return;
-  for (const id of fresh) state.found.add(id);
+  for (const id of fresh) {
+    state.found.add(id);
+    recordMark(id, true);
+  }
   save();
   render();
   toast(t("progress.imported", { n: fresh.length }));
+}
+
+/* Shared progress */
+
+// Marks changed on the other phone; a single new find there gets a toast with its name.
+function applyRemoteMarks(changes, { snapshot }) {
+  let applied = 0;
+  let lastFound = null;
+  for (const [remoteId, found] of changes) {
+    const id = aliases.get(remoteId) ?? remoteId;
+    if (!byId.has(id) || state.found.has(id) === found) continue;
+    if (found) {
+      state.found.add(id);
+      lastFound = id;
+    } else state.found.delete(id);
+    applied++;
+  }
+  if (!applied) return;
+  save();
+  render();
+  if (selectedId) updateFoundButton();
+  if (!snapshot && applied === 1 && lastFound) toast(t("sync.partnerFound", { name: byId.get(lastFound).name }));
+  else if (snapshot) toast(t("sync.merged", { n: applied }));
+}
+
+function renderSyncStatus({ state: s, devices }) {
+  const on = s !== "off";
+  const section = $("sync-text").closest(".together");
+  section.classList.toggle("on", on);
+  section.classList.toggle("online", s === "online");
+  $("sync-off-tools").hidden = on;
+  $("sync-on-tools").hidden = !on;
+  $("sync-text").textContent =
+    s === "off" ? t("sync.off") : s === "connecting" ? t("sync.connecting") : s === "offline" ? t("sync.offline") : devices > 1 ? t("sync.together", { n: devices }) : t("sync.alone");
+}
+
+async function shareInvite() {
+  const url = inviteLink();
+  if (!url) return;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Leonida Map", text: t("sync.inviteText"), url });
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast(t("sync.inviteCopied"));
+  } catch {
+    prompt(t("progress.copyManual"), url);
+  }
+}
+
+function startRoom() {
+  joinRoom(null, state.found);
+  toast(t("sync.created"));
+  shareInvite();
+}
+
+function enterRoom(code) {
+  if (inRoom() && inviteLink()?.endsWith(code)) return toast(t("sync.joined"));
+  if (!confirm(inRoom() ? t("sync.switchConfirm") : t("sync.joinConfirm"))) return;
+  joinRoom(code, state.found);
+  toast(t("sync.joined"));
+}
+
+function joinByLink() {
+  const text = prompt(t("sync.joinPrompt"));
+  if (!text) return;
+  const code = roomFromText(text);
+  if (code) enterRoom(code);
+  else toast(t("sync.invalid"));
+}
+
+function leaveSharedProgress() {
+  if (confirm(t("sync.leaveConfirm"))) {
+    leaveRoom();
+    toast(t("sync.left"));
+  }
+}
+
+function importRoomFromHash() {
+  const code = roomFromText(location.hash);
+  if (!code) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  enterRoom(code);
 }
 
 function setupInstallHint() {
@@ -1535,6 +1628,10 @@ function wireUi() {
   $("hide-all").addEventListener("click", () => setAllCategories(false));
   $("progress-copy").addEventListener("click", copyProgressLink);
   $("progress-paste").addEventListener("click", pasteProgressLink);
+  $("sync-start").addEventListener("click", startRoom);
+  $("sync-join").addEventListener("click", joinByLink);
+  $("sync-invite").addEventListener("click", shareInvite);
+  $("sync-leave").addEventListener("click", leaveSharedProgress);
   $("chip-reset").addEventListener("click", clearSearch);
   $("chip-show").addEventListener("click", showFilteredMatches);
   $("viewer-zoom").addEventListener("click", toggleViewerZoom);
@@ -1619,6 +1716,7 @@ function applyLanguage() {
   applyStatic();
   for (const radio of document.querySelectorAll('input[name="lang"]')) radio.checked = radio.value === state.lang;
   updateStyleButton();
+  renderSyncStatus(syncStatus());
   if (!map?.getSource("pins")) return;
   buildFilters();
   render();
@@ -1656,8 +1754,13 @@ async function start() {
     setupInstallHint();
     requestPersistence();
     loadTranslationsIfNeeded();
+    startSync({ onRemote: applyRemoteMarks, onStatus: renderSyncStatus });
     await importProgressFromHash();
-    addEventListener("hashchange", importProgressFromHash);
+    importRoomFromHash();
+    addEventListener("hashchange", () => {
+      importProgressFromHash();
+      importRoomFromHash();
+    });
   } catch (err) {
     console.error(err);
     $("loading").classList.add("error");
