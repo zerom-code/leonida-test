@@ -638,7 +638,9 @@ dialog:modal { overscroll-behavior: contain; }
 /* Tap toggles fit-to-screen and a 250% view that pans; pinch is off app-wide, so it can't zoom the page. */
 .viewer[open] { display: grid; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; }
 .viewer-zoom { all: unset; display: grid; place-items: center; inline-size: 100%; block-size: 100%; margin: auto; cursor: zoom-in; }
-.viewer-zoom:focus-visible { outline: 2px solid var(--pink); outline-offset: -4px; }
+.viewer-zoom:focus-visible { outline: 2px solid var(--pink); outline-offset: -4px; border-radius: 24px; }
+/* The viewer takes focus itself when it opens, so a tap never lights the ring round the whole screen. */
+.viewer:focus { outline: none; }
 .viewer img { max-inline-size: 100%; max-block-size: 100%; object-fit: contain; }
 .viewer.zoomed .viewer-zoom { inline-size: auto; block-size: auto; cursor: zoom-out; }
 .viewer.zoomed img { inline-size: 250vw; max-inline-size: none; max-block-size: none; block-size: auto; display: block; }
@@ -884,54 +886,81 @@ body.details-open .toast { inset-block-end: min(72dvh, 660px); }
 }
 .iris-ring.open { transform: scale(1); opacity: 0; }
 
-/* Notes: a bar for progress, and on an iPhone with a Dynamic Island a black capsule that grows out of the island. */
-.toast.has-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; padding-block-end: 10px; }
-.toast-bar { grid-column: 1 / -1; block-size: 4px; margin-inline-end: 8px; border-radius: 2px; background: rgb(255 255 255 / 0.14); overflow: hidden; }
+/* Notes: a plain line, or a progress note (icon, name over a bar, the count); on an iPhone with a Dynamic Island the
+   note is a black capsule that grows out of the island with the system's spring. */
+.toast.rich {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border-radius: 24px;
+}
+.toast-icon { display: grid; place-items: center; inline-size: 32px; block-size: 32px; }
+.toast-icon .badge-icon { inline-size: 32px; block-size: 32px; }
+.toast-main { display: grid; gap: 6px; min-inline-size: 0; }
+.toast-main .toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toast-value { font-size: 20px; font-weight: 750; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; color: var(--amber); padding-inline-end: 6px; }
+.toast-bar { display: block; block-size: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.14); overflow: hidden; }
 .toast-bar::after {
   content: "";
   display: block;
   block-size: 100%;
   background: var(--sunset);
   transform-origin: left;
-  animation: bar 600ms var(--ease-enter) 160ms both;
+  transform: scaleX(var(--to));
+  animation: bar 600ms var(--ease-enter) 200ms both;
 }
 .toast.complete .toast-bar::after { background: #2ee59d; }
+.toast.complete .toast-value { color: #2ee59d; }
 @keyframes bar {
   from { transform: scaleX(var(--from)); }
   to { transform: scaleX(var(--to)); }
 }
-.toast-bar::after { transform: scaleX(var(--to)); }
 
 body.details-open .toast.island { inset-block-end: auto; }
 .toast.island {
   inset-block: 11px auto;
-  inline-size: min(calc(100% - 24px), 380px);
+  inline-size: min(calc(100% - 28px), 380px);
   max-inline-size: none;
   min-block-size: 37px;
   justify-content: space-between;
-  /* Keeps the open capsule, Undo row and bar included, above the search bar that starts 8px under the inset. */
-  padding: 8px 8px 8px 18px;
-  row-gap: 4px;
-  border-radius: 26px;
+  /* iOS draws the clock and battery over the page and only hides them for its own island, so the content starts
+     under the status bar row and the capsule's top stays black behind them. */
+  padding: max(8px, calc(var(--top) - 18px)) 12px 12px 22px;
+  border-radius: 999px;
   background: #000;
   color: #fff;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  box-shadow: none;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.28);
   translate: none;
   opacity: 0;
-  /* Collapsed it is exactly the island's 126 x 37 pill, so it appears and vanishes into the hardware. */
-  clip-path: inset(0 calc(50% - 63px) calc(100% - 37px) round 18.5px);
-  transition: clip-path 280ms var(--ease-io), opacity 0s 280ms;
+  /* Collapsed it is scaled down to the island's 126 x 37 pill (--isx, --isy from main.js), so it comes out of the
+     hardware and goes back into it. */
+  transform-origin: 50% 0;
+  transform: scale(var(--isx, 0.34), var(--isy, 0.45));
+  transition: transform 300ms cubic-bezier(0.4, 0, 0.7, 0.2), opacity 0s 300ms;
 }
-.toast.island.has-bar { padding-block-end: 8px; }
-.toast.island .chip-btn { min-block-size: 30px; }
-.toast.island .chip-btn::before { inset: -7px -4px; }
+.toast.island.rich { padding-inline-start: 14px; }
+/* A one-line note sits centred under the island; Undo, when there is one, keeps to the right edge. */
+.toast.island:not(.rich) { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 8px; padding-inline: 12px; }
+.toast.island:not(.rich) .toast-text { grid-column: 2; text-align: center; }
+.toast.island:not(.rich) .chip-btn { grid-column: 3; justify-self: end; }
+.toast.island .chip-btn { min-block-size: 32px; }
+.toast.island .chip-btn::before { inset: -6px -4px; }
 .toast.island::before { content: none; }
-.toast.island.show { opacity: 1; clip-path: inset(0 round 26px); transition: clip-path 460ms var(--ease-enter), opacity 0s; }
-.toast.island > * { opacity: 0; transition: opacity 100ms; }
-.toast.island.show > * { opacity: 1; transition: opacity 220ms 150ms; }
-.toast.island .toast-bar { background: rgb(255 255 255 / 0.18); }
+.toast.island.show {
+  opacity: 1;
+  transform: none;
+  transition: transform 560ms var(--ease-enter), opacity 0s;
+  /* A spring that passes its mark by about 4% and settles, as the system island does. */
+  transition-timing-function: linear(0, 0.22 7%, 0.58 15%, 0.87 24%, 1.02 33%, 1.045 41%, 1.03 51%, 1.008 63%, 0.997 77%, 1);
+}
+.toast.island > * { opacity: 0; transition: opacity 90ms; }
+.toast.island.show > * { opacity: 1; transition: opacity 240ms 170ms; }
+.toast.island .toast-bar { background: rgb(255 255 255 / 0.2); }
+.toast.island .toast-value { font-size: 24px; }
 
 /* Wide screens: the dock is a rail on the left, the sheets open beside it, the details stand on the right. */
 @media (min-width: 1024px) {

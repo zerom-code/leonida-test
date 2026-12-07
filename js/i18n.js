@@ -64,9 +64,7 @@ const STRINGS = {
     "details.translation": "Translation",
     "details.mgSource": "From Map Genie",
 
-    "toast.foundProgress": ({ name, found, total }) => `${name} · ${found}/${total}`,
-    "toast.foundProgressHidden": ({ name, found, total }) => `${name} · ${found}/${total} · hidden`,
-    "toast.catComplete": ({ name, total }) => `${name}: all ${total} found`,
+    "toast.catComplete": ({ name }) => `${name}: all found`,
     "toast.undo": "Undo",
     "toast.foundHiddenAll": "Found items hidden",
     "toast.foundShownAll": "Found items shown",
@@ -189,9 +187,7 @@ const STRINGS = {
     "details.translation": "Перевод",
     "details.mgSource": "Из Map Genie",
 
-    "toast.foundProgress": ({ name, found, total }) => `${name} · ${found}/${total}`,
-    "toast.foundProgressHidden": ({ name, found, total }) => `${name} · ${found}/${total} · скрыто`,
-    "toast.catComplete": ({ name, total }) => `${name}: найдены все ${total}`,
+    "toast.catComplete": ({ name }) => `${name}: всё найдено`,
     "toast.undo": "Отменить",
     "toast.foundHiddenAll": "Найденное скрыто",
     "toast.foundShownAll": "Найденное показано",

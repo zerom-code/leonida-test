@@ -569,9 +569,14 @@ function toggleFound(id) {
   // The sheet stays open so "Next…" can follow right away; only the pin leaves the map.
   const inCat = locations.filter((l) => l.cat === loc.cat);
   const found = inCat.filter((l) => state.found.has(l.id)).length;
-  const params = { name: categoryName(loc.cat), found, total: inCat.length };
-  const text = found === inCat.length ? t("toast.catComplete", params) : t(state.hideFound ? "toast.foundProgressHidden" : "toast.foundProgress", params);
-  toast(text, state.hideFound ? () => toggleFound(id) : null, { progress: [(found - 1) / inCat.length, found / inCat.length] });
+  const name = categoryName(loc.cat);
+  const progress = {
+    icon: badgeIcon(catByKey.get(loc.cat)),
+    value: `${found}/${inCat.length}`,
+    from: (found - 1) / inCat.length,
+    to: found / inCat.length,
+  };
+  toast(found === inCat.length ? t("toast.catComplete", { name }) : name, state.hideFound ? () => toggleFound(id) : null, { progress });
 }
 
 const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -669,6 +674,7 @@ function openViewer(url, name) {
   img.alt = t("details.shotAlt", { name });
   setViewerZoom(false);
   $("viewer").showModal();
+  $("viewer").focus();
 }
 
 function setViewerZoom(zoomed) {
@@ -1069,16 +1075,18 @@ let toastTimer;
 let toastUndo = null;
 // A note that follows a visible Undo toast joins it instead of replacing it, so Undo stays reachable.
 // On an iPhone with a Dynamic Island the note grows out of the island as a black capsule (.island in app.css).
-// progress: [from, to] as fractions draws a bar that fills from one to the other.
+// progress { icon, value, from, to } turns it into an icon, the text over a bar filling from one fraction to the
+// other, and the value set large.
 function toast(text, undo, { progress } = {}) {
   const el = $("toast");
   clearTimeout(toastTimer);
   const hide = () => {
+    if (el.classList.contains("island")) fitIslandScale(el);
     el.classList.remove("show");
     toastUndo = null;
   };
   if (!undo && toastUndo && el.classList.contains("show")) {
-    el.querySelector("span").textContent += ` · ${text}`;
+    el.querySelector(".toast-text").textContent += ` · ${text}`;
     toastTimer = setTimeout(hide, 5000);
     return;
   }
@@ -1087,19 +1095,32 @@ function toast(text, undo, { progress } = {}) {
   if (island !== el.classList.contains("island")) {
     el.classList.remove("show");
     el.classList.toggle("island", island);
-    void el.offsetWidth;
   }
-  const bar = progress ? `<i class="toast-bar" style="--from:${progress[0]};--to:${progress[1]}"></i>` : "";
-  el.classList.toggle("has-bar", Boolean(progress));
-  el.classList.toggle("complete", Boolean(progress && progress[1] >= 1));
-  el.innerHTML = `<span>${escapeHtml(text)}</span>${undo ? `<button type="button" class="chip-btn">${escapeHtml(t("toast.undo"))}</button>` : ""}${bar}`;
+  const undoBtn = undo ? `<button type="button" class="chip-btn">${escapeHtml(t("toast.undo"))}</button>` : "";
+  el.classList.toggle("rich", Boolean(progress));
+  el.classList.toggle("complete", Boolean(progress && progress.to >= 1));
+  el.innerHTML = progress
+    ? `<span class="toast-icon">${progress.icon}</span>
+      <span class="toast-main"><span class="toast-text">${escapeHtml(text)}</span><i class="toast-bar" style="--from:${progress.from};--to:${progress.to}"></i></span>
+      <b class="toast-value">${escapeHtml(progress.value)}</b>${undoBtn}`
+    : `<span class="toast-text">${escapeHtml(text)}</span>${undoBtn}`;
   el.querySelector("button")?.addEventListener("click", () => {
     clearTimeout(toastTimer);
     hide();
     undo();
   });
+  if (island && !el.classList.contains("show")) {
+    fitIslandScale(el);
+    void el.offsetWidth;
+  }
   el.classList.add("show");
   toastTimer = setTimeout(hide, undo ? 5000 : progress ? 2600 : 1800);
+}
+
+// The scale that shrinks the island note to the 126 x 37 pt island it grows out of.
+function fitIslandScale(el) {
+  el.style.setProperty("--isx", String(126 / el.offsetWidth));
+  el.style.setProperty("--isy", String(37 / el.offsetHeight));
 }
 
 // Slides a bottom sheet down from wherever it is, then runs done(); reopening removes .closing and cancels it.
