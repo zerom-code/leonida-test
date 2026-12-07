@@ -1,11 +1,10 @@
-const VERSION = "v19";
+const VERSION = "v20";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = "data";
 const MEDIA_CACHE = "media";
 const MEDIA_LIMIT = 3000;
-// The in-game map tiles (about 31,000, 82 MB in all): kept once seen and across versions.
-const TILE_CACHE = "tiles-gtadb-day";
-const TILES = new URL("tiles/", self.location).href;
+// Caches of retired map tile sets; the GTAVIMap tiles are cached by the page itself (js/pmtiles.js).
+const RETIRED = ["tiles-gtadb-day"];
 // Shorter than the page's own fetch timeouts, so the cached copy arrives before the page gives up.
 const DATA_TIMEOUT = 3000;
 const SOURCE = "https://fbritoferreira.github.io/gta6/";
@@ -17,7 +16,7 @@ const SHELL = [
   "css/app.css",
   "js/main.js",
   "js/motion.js",
-  "js/night.js",
+  "js/pmtiles.js",
   "js/reference.js",
   "js/categories.js",
   "js/coords.js",
@@ -64,7 +63,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("shell-") && k !== SHELL_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith("shell-") && k !== SHELL_CACHE) || RETIRED.includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -133,18 +132,6 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.split("?")[0] === LAZY_DATA) {
     event.respondWith(staleWhileRevalidate(event, request, DATA_CACHE));
-    return;
-  }
-  if (url.startsWith(TILES) && !url.endsWith("index.json")) {
-    event.respondWith(
-      caches.open(TILE_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        const res = await fetch(request);
-        if (res.ok) event.waitUntil(cache.put(request, res.clone()).catch(() => {}));
-        return res;
-      }),
-    );
     return;
   }
   if (url.startsWith(MAP_GENIE_MEDIA)) {

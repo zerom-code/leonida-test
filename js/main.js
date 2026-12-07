@@ -1,8 +1,8 @@
 import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
 import { CATEGORIES, COMPLETION, GROUPS, SUB_ICONS, categoryOf, subOf, subSlug } from "./categories.js";
 import { applyReference, UNCONFIRMED } from "./reference.js";
-import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, pointInArea, prepareArea, tileKey, tilePath, toLngLat } from "./coords.js";
-import { toNight } from "./night.js";
+import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_ARCHIVES, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, VIEW_FRAME, pointInArea, prepareArea, toLngLat } from "./coords.js";
+import { archiveTile } from "./pmtiles.js";
 import { blipImage, blipSvg, fillIcons, uiIcon } from "./icons.js";
 import { applyStatic, getLang, localized, setLang, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
@@ -11,11 +11,11 @@ import { parseProgress, progressLink, requestPersistence, save, state, THEMES } 
 import { countUp, endLoadingGround, foundRing, hasIsland, hideHalo, irisSwitch, mountLoadingGround, reducedMotion, replay, showHalo } from "./motion.js";
 
 const SOURCE = "https://fbritoferreira.github.io/gta6/";
-// Open sea of the in-game map, and its night colour (night.js).
-const BACKGROUND = { night: "#081527", day: "#3790ae" };
+// Open sea around the tiles, as GTAVIMap paints it.
+const BACKGROUND = { night: "#272962", day: "#549cb4" };
 const GROUP_ORDER = ["places", "vehicle", "activity", "crime", "collect"];
 // Below this zoom pins are drawn as coloured dots: icons would only pile up into a solid blob.
-const ICON_ZOOM = 5;
+const ICON_ZOOM = 9.6;
 const SPARSE_PINS = 400;
 
 const $ = (id) => document.getElementById(id);
@@ -275,11 +275,6 @@ function tileUrl(style) {
   return `gta6://${style}/{z}/{x}/{y}`;
 }
 
-// Tiles that exist, per level: the set has no tiles for open sea, which the background colour fills instead.
-const tileIndex = fetchJson("tiles/day/index.json", 20000)
-  .then((index) => new Map(Object.entries(index).map(([f, keys]) => [Number(f), new Set(keys)])))
-  .catch(() => null);
-
 let emptyTile;
 async function transparentTile() {
   emptyTile ??= await new Promise((resolve) => {
@@ -290,31 +285,14 @@ async function transparentTile() {
   return emptyTile.slice(0);
 }
 
-// One day tile set serves both styles: a night tile is the day tile recoloured (night.js).
-async function nightTile(blob) {
-  const bitmap = await createImageBitmap(blob);
-  const canvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(bitmap.width, bitmap.height) : Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(bitmap, 0, 0);
-  bitmap.close?.();
-  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  toNight(image.data);
-  ctx.putImageData(image, 0, 0);
-  const out = canvas.convertToBlob ? await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 }) : await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
-  return out.arrayBuffer();
-}
-
 maplibregl.addProtocol("gta6", async (params, abortController) => {
-  const [, style, z, x, y] = params.url.match(/^gta6:\/\/(\w+)\/(-?\d+)\/(\d+)\/(\d+)/);
-  const { f, key } = tileKey(+z, +x, +y);
-  const index = await tileIndex;
-  if (index && !index.get(f)?.has(key)) return { data: await transparentTile() };
-  const res = await fetch(tilePath(f, key), { signal: abortController.signal });
-  if (!res.ok) throw new Error(`tile ${res.status}`);
-  return { data: style === "night" ? await nightTile(await res.blob()) : await res.arrayBuffer() };
+  const [, style, z, x, y] = params.url.match(/^gta6:\/\/(\w+)\/(\d+)\/(\d+)\/(\d+)/);
+  const data = await archiveTile(TILE_ARCHIVES[style], +z, +x, +y, abortController.signal);
+  return { data: data ?? (await transparentTile()) };
 });
 
 function createMap() {
+  const savedView = state.view?.frame === VIEW_FRAME ? state.view : null;
   map = new maplibregl.Map({
     container: "map",
     style: {
@@ -339,7 +317,7 @@ function createMap() {
           type: "circle",
           source: "selected",
           paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 14, 8, 24],
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 7.6, 14, 12.6, 24],
             "circle-color": "rgba(255,61,139,0.25)",
             "circle-stroke-color": "#ff3d8b",
             "circle-stroke-width": 3,
@@ -352,7 +330,7 @@ function createMap() {
           maxzoom: ICON_ZOOM,
           layout: { "circle-sort-key": ["get", "sort"] },
           paint: {
-            "circle-radius": ["interpolate", ["linear"], ["zoom"], 3, 2, ICON_ZOOM, 4],
+            "circle-radius": ["interpolate", ["linear"], ["zoom"], 7.6, 2, ICON_ZOOM, 4],
             "circle-color": ["get", "color"],
             "circle-stroke-color": "#0b0d1a",
             "circle-stroke-width": 1,
@@ -367,7 +345,7 @@ function createMap() {
           minzoom: ICON_ZOOM,
           layout: {
             "icon-image": ["get", "icon"],
-            "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.55, ICON_ZOOM, 0.62, 7, 0.82, 9, 1, 11, 1.1],
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 7.6, 0.55, ICON_ZOOM, 0.62, 11.6, 0.82, 13.6, 1, 15.6, 1.1],
             "icon-allow-overlap": true,
             "icon-ignore-placement": true,
             "symbol-sort-key": ["get", "sort"],
@@ -376,13 +354,13 @@ function createMap() {
         },
       ],
     },
-    bounds: state.view ? undefined : ISLAND_BOUNDS,
-    center: state.view?.center,
-    zoom: state.view?.zoom,
+    bounds: savedView ? undefined : ISLAND_BOUNDS,
+    center: savedView?.center,
+    zoom: savedView?.zoom,
     fitBoundsOptions: { padding: overviewPadding() },
     maxBounds: PAN_BOUNDS,
-    minZoom: 3,
-    maxZoom: 12,
+    minZoom: TILE_MIN_ZOOM,
+    maxZoom: 18.5,
     renderWorldCopies: false,
     dragRotate: false,
     pitchWithRotate: false,
@@ -395,7 +373,7 @@ function createMap() {
     new maplibregl.AttributionControl({
       compact: true,
       customAttribution:
-        '<a href="https://map.gtadb.org" target="_blank" rel="noopener">GTA VI Map Tiles</a> (CC BY 4.0) · ' +
+        'Map © Rockstar Games via <a href="https://jeanropke.github.io/GTAVIMap/" target="_blank" rel="noopener">GTAVIMap</a> · ' +
         '<a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)',
     }),
     "bottom-right",
@@ -406,13 +384,13 @@ function createMap() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       const c = map.getCenter();
-      state.view = { center: [c.lng, c.lat], zoom: map.getZoom() };
+      state.view = { center: [c.lng, c.lat], zoom: map.getZoom(), frame: VIEW_FRAME };
       save();
     }, 400);
   });
   const updateLabels = () => {
     const z = map.getZoom();
-    $("map").classList.toggle("labels-on", z >= 4.8 && z < 7);
+    $("map").classList.toggle("labels-on", z >= 9.4 && z < 11.6);
   };
   map.on("zoom", updateLabels);
   map.once("load", updateLabels);
@@ -503,7 +481,7 @@ function fitTo(items) {
   const side = sideLayout();
   map.fitBounds(bounds, {
     padding: { top: mapTopEdge() + 24, bottom: bottom + 16, left: side ? left + 24 : 40, right: side ? right + 24 : 40 },
-    maxZoom: 7.5,
+    maxZoom: 12.1,
     duration: 700,
   });
 }
@@ -1187,7 +1165,7 @@ function renderResults(result) {
       };
       map.once("moveend", pendingOpen);
       const offset = sideLayout() ? [sideCentreX(), 0] : [0, 0];
-      map.flyTo({ center: group.items[0].lngLat, zoom: Math.max(map.getZoom(), 7), offset, duration: 700 });
+      map.flyTo({ center: group.items[0].lngLat, zoom: Math.max(map.getZoom(), 11.6), offset, duration: 700 });
     } else {
       fitTo(group.items);
     }

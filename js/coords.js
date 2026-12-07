@@ -1,18 +1,19 @@
-// The data and tiles use a 1024-unit square map (y grows down). MapLibre needs Web Mercator, so the square is placed
-// inside a larger world WORLD units wide at OFFSET, which lets the map zoom out past the square's edges.
-// OFFSET is a multiple of 1024 so the coarse tile levels (-1, -2) line up with the tile grid.
-const WORLD = 8192;
-const OFFSET = 3072;
+// The data uses a 1024-unit square map (y grows down), 1 unit = 32 game metres, game (0, 0) at its centre.
+// MapLibre needs Web Mercator: the frame is GTAVIMap's, whose whole map is the zoom 8 tile (127, 127),
+// 24 576 m across with its top-left corner at game (-15 872, 13 312), that is units (16, 96).
+const WORLD = 768 * 256;
+const OFFSET_X = 127 * 768 - 16;
+const OFFSET_Y = 127 * 768 - 96;
 export const MAP_SIZE = 1024;
 
 export function toLngLat(x, y) {
-  const mx = (x + OFFSET) / WORLD;
-  const my = (y + OFFSET) / WORLD;
+  const mx = (x + OFFSET_X) / WORLD;
+  const my = (y + OFFSET_Y) / WORLD;
   return [mx * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI];
 }
 
 // The tiles cover only this part of the square; MapLibre skips requests outside it.
-const TILES = { x0: 96, y0: 96, x1: 928, y1: 928 };
+const TILES = { x0: 16, y0: 96, x1: 784, y1: 864 };
 export const TILE_BOUNDS = [...toLngLat(TILES.x0, TILES.y1), ...toLngLat(TILES.x1, TILES.y0)];
 
 // Leonida itself takes up only the middle of the square.
@@ -21,19 +22,14 @@ export const ISLAND_BOUNDS = [toLngLat(ISLAND.x0, ISLAND.y1), toLngLat(ISLAND.x1
 const PAN_MARGIN = 260;
 export const PAN_BOUNDS = [toLngLat(ISLAND.x0 - PAN_MARGIN, ISLAND.y1 + PAN_MARGIN), toLngLat(ISLAND.x1 + PAN_MARGIN, ISLAND.y0 - PAN_MARGIN)];
 
-// The in-game map from gtadb.org (tools/sync-tiles.mjs): 256 px tiles, level f has 4 * 2^f tiles across the square,
-// so a MapLibre tile at zoom z is level f = z - 5, numbered from the square's corner rather than the world's.
-// Levels -2 and -1 are built from level 0 for the zoomed-out view.
-export function tileKey(z, x, y) {
-  const f = z - 5;
-  const shift = (OFFSET / 1024) * 4 * 2 ** f;
-  return { f, key: `${y - shift},${x - shift}` };
-}
+// Saved map views carry this tag; views saved in an older frame point elsewhere and are dropped.
+export const VIEW_FRAME = "gtavimap";
 
-export const tilePath = (f, key) => `tiles/day/${f}/${f},${key}.jpg`;
-
-export const TILE_MIN_ZOOM = 3;
-export const TILE_MAX_ZOOM = 11;
+// GTAVIMap's in-game map, day and night, as PMTiles archives of 256 px WebP tiles, zoom 8 to 17 (about 5 px/m).
+const ARCHIVES = "https://map-tiles.b-cdn.net/assets/gtavi/";
+export const TILE_ARCHIVES = { day: `${ARCHIVES}day.pmtiles`, night: `${ARCHIVES}night_v2.pmtiles` };
+export const TILE_MIN_ZOOM = 8;
+export const TILE_MAX_ZOOM = 17;
 
 // Keeps only well-formed rings of [x, y] points and adds a bounding box for quick rejection.
 export function prepareArea(rings) {

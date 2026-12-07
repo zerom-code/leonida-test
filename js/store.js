@@ -12,7 +12,7 @@ const bool = (value, fallback) => (typeof value === "boolean" ? value : fallback
 
 function validView(view) {
   const c = view?.center;
-  return Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Number.isFinite(view.zoom) ? { center: [c[0], c[1]], zoom: view.zoom } : null;
+  return Array.isArray(c) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Number.isFinite(view.zoom) ? { center: [c[0], c[1]], zoom: view.zoom, frame: view.frame } : null;
 }
 
 // Saved values are checked one by one, so a corrupt or outdated entry falls back to its default.
