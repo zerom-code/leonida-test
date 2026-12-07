@@ -158,6 +158,17 @@ const NAME_RULES = [
   { type: "shipwreck", name: /dive site|strait/i, cat: "treasure" },
 ];
 
+// Categories whose subcategories have icons of their own (one per gang): icons/blips/<category>--<slug>.webp.
+export const SUB_ICONS = new Set(["gang"]);
+
+export const subSlug = (sub) =>
+  String(sub)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+
 // Kenton's treasures by the wreck or dive site they belong to: "Golden Llama (Nuestra Señora Lujuriosa)",
 // "Urca de Cinco Torres Treasure", "Bobcat Dive Site". The reference lists give other categories theirs (reference.js).
 export function subOf(location) {

@@ -1,4 +1,4 @@
-const VERSION = "v18";
+const VERSION = "v19";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = "data";
 const MEDIA_CACHE = "media";

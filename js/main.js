@@ -1,5 +1,5 @@
 import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
-import { CATEGORIES, COMPLETION, GROUPS, categoryOf, subOf } from "./categories.js";
+import { CATEGORIES, COMPLETION, GROUPS, SUB_ICONS, categoryOf, subOf, subSlug } from "./categories.js";
 import { applyReference, UNCONFIRMED } from "./reference.js";
 import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, pointInArea, prepareArea, tileKey, tilePath, toLngLat } from "./coords.js";
 import { toNight } from "./night.js";
@@ -34,6 +34,8 @@ let aliases = new Map();
 // Category key -> its subcategories in display order (card sets, gangs, WAiNK groups, Kenton's wrecks).
 let subsByCat = new Map();
 const subKey = (cat, sub) => `${cat}|${sub}`;
+// The subcategory whose own icon a pin of this category and subcategory shows, if its category has them.
+const iconSub = (cat, sub) => (sub && SUB_ICONS.has(cat) ? sub : undefined);
 // Narrows the map: { kind: "search", items, query, picked? } or { kind: "progress", cat, sub? } for what's left in one
 // category or one of its subcategories.
 // picked marks a single result chosen from the list rather than all matches of the typed query.
@@ -251,7 +253,7 @@ function render() {
       geometry: { type: "Point", coordinates: l.lngLat },
       properties: {
         id: l.id,
-        icon: `c-${l.cat}${found ? "-f" : ""}`,
+        icon: iconSub(l.cat, l.sub) ? `s-${l.cat}-${subSlug(l.sub)}${found ? "-f" : ""}` : `c-${l.cat}${found ? "-f" : ""}`,
         color: catByKey.get(l.cat)?.color ?? "#fff",
         found,
         sort: GROUP_ORDER.indexOf(catByKey.get(l.cat)?.group),
@@ -423,12 +425,16 @@ function createMap() {
 }
 
 async function addIcons() {
-  await Promise.all(
-    CATEGORIES.flatMap((cat) => [
-      blipImage(cat).then(({ data, pixelRatio }) => map.addImage(`c-${cat.key}`, data, { pixelRatio })),
-      blipImage(cat, { found: true }).then(({ data, pixelRatio }) => map.addImage(`c-${cat.key}-f`, data, { pixelRatio })),
-    ]),
-  );
+  const add = (name, cat, options) => blipImage(cat, options).then(({ data, pixelRatio }) => map.addImage(name, data, { pixelRatio }));
+  await Promise.all([
+    ...CATEGORIES.flatMap((cat) => [add(`c-${cat.key}`, cat), add(`c-${cat.key}-f`, cat, { found: true })]),
+    ...CATEGORIES.filter((cat) => SUB_ICONS.has(cat.key)).flatMap((cat) =>
+      (subsByCat.get(cat.key) ?? []).flatMap((sub) => [
+        add(`s-${cat.key}-${subSlug(sub)}`, cat, { sub }),
+        add(`s-${cat.key}-${subSlug(sub)}-f`, cat, { sub, found: true }),
+      ]),
+    ),
+  ]);
 }
 
 function addDistrictLabels(districts) {
@@ -617,7 +623,8 @@ function fillDetails(loc) {
   const cat = catByKey.get(loc.cat);
   fillGallery(loc);
 
-  $("details-cat").innerHTML = `${badgeIcon(cat, {}, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(localized(cat.name))}`;
+  const sub = iconSub(loc.cat, loc.sub);
+  $("details-cat").innerHTML = `${badgeIcon(cat, { sub }, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(sub ? `${localized(cat.name)} · ${sub}` : localized(cat.name))}`;
   $("details-title").textContent = loc.name;
   const place = [...new Set([loc.area, loc.district].filter(Boolean))].join(" · ");
   const type = loc.sub && loc.sub !== loc.type ? [loc.type, loc.sub].filter(Boolean).join(" · ") : loc.type;
@@ -694,7 +701,7 @@ function toggleFound(id) {
   const found = inCat.filter((l) => state.found.has(l.id)).length;
   const name = categoryName(loc.cat);
   const progress = {
-    icon: badgeIcon(catByKey.get(loc.cat)),
+    icon: badgeIcon(catByKey.get(loc.cat), { sub: iconSub(loc.cat, loc.sub) }),
     value: `${found}/${inCat.length}`,
     from: (found - 1) / inCat.length,
     to: found / inCat.length,
@@ -851,7 +858,8 @@ function buildFilters() {
         const list = subs.length
           ? `<ul class="subs" id="subs-${c.key}" hidden>${subs
               .map(
-                (sub) => `<li><label class="sub-row">
+                (sub) => `<li><label class="sub-row${iconSub(c.key, sub) ? " with-icon" : ""}">
+                  ${iconSub(c.key, sub) ? badgeIcon(c, { sub }, 'style="inline-size:26px;block-size:26px"') : ""}
                   <span class="c-name">${escapeHtml(sub)}</span>
                   <span class="c-count" data-sub-count="${escapeHtml(subKey(c.key, sub))}"></span>
                   <input type="checkbox" data-sub="${escapeHtml(subKey(c.key, sub))}">
@@ -1037,8 +1045,9 @@ function renderProgress() {
           .map((sub) => {
             const ss = stats.get(subKey(c.key, sub)) ?? { found: 0, total: 0 };
             const subDone = ss.total > 0 && ss.found === ss.total;
-            return `<li><button type="button" class="sub-stat${subDone ? " done" : ""}" data-stat="${c.key}" data-sub="${escapeHtml(sub)}" aria-label="${escapeHtml(t("stats.rowAria", { name: `${name}: ${sub}`, found: ss.found, total: ss.total, done: subDone }))}">
-              <span class="s-name">${escapeHtml(sub)}</span>
+            const icon = iconSub(c.key, sub) ? badgeIcon(c, { sub, found: subDone }, 'style="inline-size:26px;block-size:26px"') : "";
+            return `<li><button type="button" class="sub-stat${subDone ? " done" : ""}${icon ? " with-icon" : ""}" data-stat="${c.key}" data-sub="${escapeHtml(sub)}" aria-label="${escapeHtml(t("stats.rowAria", { name: `${name}: ${sub}`, found: ss.found, total: ss.total, done: subDone }))}">
+              ${icon}<span class="s-name">${escapeHtml(sub)}</span>
               <span class="s-bar"><span style="inline-size:${(ss.found / Math.max(1, ss.total)) * 100}%"></span></span>
               <span class="s-count"><b>${subDone ? uiIcon("check", 3) : ""}${ss.found}/${ss.total}</b></span>
             </button></li>`;
@@ -1144,7 +1153,7 @@ function renderResults(result) {
     const catLabel = localized(cat.name);
     const sub = g.items.length > 1 ? `${catLabel} · ${t("search.items", { n: g.items.length })}` : [catLabel, first.district].filter(Boolean).join(" · ");
     rows.push(`<button type="button" class="result" data-group-index="${i}">
-      ${badgeIcon(cat, { found: g.items.every((l) => state.found.has(l.id)) })}
+      ${badgeIcon(cat, { found: g.items.every((l) => state.found.has(l.id)), sub: g.items.every((l) => l.sub === first.sub) ? iconSub(g.cat, first.sub) : undefined })}
       <span class="r-name">${markQuery(g.name, focus?.query)}<span class="r-sub">${escapeHtml(sub)}</span></span>
       <span class="r-count">${g.items.length > 1 ? g.items.length : ""}</span>
     </button>`);

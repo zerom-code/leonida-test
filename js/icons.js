@@ -1,3 +1,4 @@
+import { subSlug } from "./categories.js";
 import { GLYPHS } from "./glyphs.js";
 
 const svgNs = 'xmlns="http://www.w3.org/2000/svg"';
@@ -18,12 +19,12 @@ function isLight(hex) {
 
 const FOUND_CHECK = `<circle cx="30" cy="6" r="6" fill="#1fbf75" stroke="#0b0d1a" stroke-width="1.5"/><path d="M27.2 6.1l1.9 1.9 3.6-3.8" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
 
-// Game-style category icon, built by tools/import-blips.mjs.
-export const blipUrl = (cat) => `icons/blips/${cat.key}.webp`;
+// Game-style category icon, built by tools/import-blips.mjs; sub picks a subcategory's own icon (SUB_ICONS).
+export const blipUrl = (cat, sub) => `icons/blips/${cat.key}${sub ? `--${subSlug(sub)}` : ""}.webp`;
 
 // Category blip for lists and chips, with a check mark once it counts as found.
-export function blipSvg(cat, { found = false } = {}) {
-  return `<svg ${svgNs} width="36" height="36" viewBox="0 0 36 36"><image href="${blipUrl(cat)}" x="1" y="1" width="34" height="34"/>${found ? FOUND_CHECK : ""}</svg>`;
+export function blipSvg(cat, { found = false, sub } = {}) {
+  return `<svg ${svgNs} width="36" height="36" viewBox="0 0 36 36"><image href="${blipUrl(cat, sub)}" x="1" y="1" width="34" height="34"/>${found ? FOUND_CHECK : ""}</svg>`;
 }
 
 // Fallback map icon when a blip file can't be loaded: a coloured disc with a dark rim and a glyph.
@@ -50,13 +51,13 @@ async function loadImage(src) {
 }
 
 // Map icon as image data for map.addImage.
-export async function blipImage(cat, { found = false } = {}) {
+export async function blipImage(cat, { found = false, sub } = {}) {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE * PIXEL_RATIO;
   const ctx = canvas.getContext("2d");
   ctx.scale(PIXEL_RATIO, PIXEL_RATIO);
   try {
-    ctx.drawImage(await loadImage(blipUrl(cat)), 1, 1, SIZE - 2, SIZE - 2);
+    ctx.drawImage(await loadImage(blipUrl(cat, sub)), 1, 1, SIZE - 2, SIZE - 2);
   } catch {
     ctx.drawImage(await loadImage(svgSrc(badgeSvg(cat))), 0, 0, SIZE, SIZE);
   }
