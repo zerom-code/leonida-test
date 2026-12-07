@@ -21,6 +21,9 @@ export const CATEGORIES = [
   { key: "easter", name: { en: "Easter Eggs", ru: "Пасхалки" }, group: "collect", color: "#f0abfc", icon: "egg", match: { types: ["easter-egg"] } },
   { key: "waink", name: { en: "WAiNK Scans", ru: "Снимки WAiNK" }, group: "collect", color: "#4ade80", icon: "camera", match: { kinds: ["waink"], types: ["waink-noflusher"] } },
   { key: "magazine", name: { en: "Magazines, Books & Comics", ru: "Журналы, книги, комиксы" }, group: "collect", color: "#a78bfa", icon: "book-open", match: { kinds: ["magazine"] } },
+  // Filled by reference.js from Magazines: the hairstyle and tattoo magazines that count as Discovered Styles.
+  { key: "stylemag", name: { en: "Style Magazines (Hair)", ru: "Журналы стилей (причёски)" }, group: "collect", color: "#f472b6", icon: "scissors", match: {} },
+  { key: "tattoomag", name: { en: "Tattoo Magazines", ru: "Тату-журналы" }, group: "collect", color: "#c084fc", icon: "pen-tool", match: {} },
   { key: "bookswap", name: { en: "Book Swaps", ru: "Обмен книгами" }, group: "collect", color: "#9d4edd", icon: "library", match: { kinds: ["bookswap"] } },
   { key: "streetart", name: { en: "AHOL Street Art", ru: "Стрит-арт AHOL" }, group: "collect", color: "#06d6a0", icon: "spray-can", match: { kinds: ["streetart"] } },
   { key: "mural", name: { en: "1010 Murals", ru: "Муралы 1010" }, group: "collect", color: "#ff5d8f", icon: "palette", match: { kinds: ["mural"] } },
@@ -30,6 +33,8 @@ export const CATEGORIES = [
   { key: "playlist", name: { en: "Unique Playlists", ru: "Уникальные плейлисты" }, group: "collect", color: "#e76f51", icon: "music", match: { kinds: ["playlist"] } },
   { key: "clothespickup", name: { en: "Clothing Pickups", ru: "Одежда-находки" }, group: "collect", color: "#f15bb5", icon: "shirt", match: { types: ["clothing-pickups"] } },
   { key: "kenton", name: { en: "Kenton Sets", ru: "Наборы Кентона" }, group: "collect", color: "#f4a261", icon: "target", match: { kinds: ["kenton"] } },
+  // Filled by reference.js, never by the source data: live pins of a checked collectible that no reference list has.
+  { key: "unconfirmed", name: { en: "Unconfirmed Collectibles", ru: "Неподтверждённые находки" }, group: "collect", color: "#8d99ae", icon: "circle-alert", match: {} },
 
   { key: "gang", name: { en: "Gang Operations", ru: "Операции банд" }, group: "crime", color: "#e63946", icon: "skull", match: { kinds: ["gang"] } },
   { key: "bank", name: { en: "Banks & Vaults", ru: "Банки и хранилища" }, group: "crime", color: "#e9c46a", icon: "landmark", match: { kinds: ["bank"] } },
@@ -99,6 +104,40 @@ export const CATEGORIES = [
   { key: "misc", name: { en: "Other", ru: "Прочее" }, group: "places", color: "#e9ecef", icon: "map-pin", match: {} },
 ];
 
+// What the in-game 100% checklist asks for, per category: atlasgta.com/data/completion.json (PowerPyx and IGN,
+// read 2026-11-19). Only lines whose items are this category's pins, or a share of them.
+export const COMPLETION = {
+  card: { en: "15 of 18 sets", ru: "15 наборов из 18" },
+  flamingo: { en: "100 of 125", ru: "100 из 125" },
+  waink: { en: "100 of 108", ru: "100 из 108" },
+  watch: { en: "styles: 70 of 79 with hair and tattoos", ru: "стили: 70 из 79 вместе с причёсками и тату" },
+  stylemag: { en: "styles: 70 of 79 with tattoos and watches", ru: "стили: 70 из 79 вместе с тату и часами" },
+  tattoomag: { en: "styles: 70 of 79 with hair and watches", ru: "стили: 70 из 79 вместе с причёсками и часами" },
+  underwater: { en: "all 33", ru: "все 33" },
+  magazine: { en: "30 of 34 with book swaps", ru: "30 из 34 вместе с обменом книг" },
+  bookswap: { en: "30 of 34 with magazines", ru: "30 из 34 вместе с журналами" },
+  playlist: { en: "both playlists", ru: "оба плейлиста" },
+  kenton: { en: "5 of 7 sets", ru: "5 наборов из 7" },
+  treasure: { en: "Kenton: 5 of 7 sets", ru: "Кентон: 5 наборов из 7" },
+  hoop: { en: "90 of 100", ru: "90 из 100" },
+  meditation: { en: "15 of 18 sessions", ru: "15 сеансов из 18" },
+  drone: { en: "all 42", ru: "все 42" },
+  stunt: { en: "300 of 397 with bridges, knife flights, BASE jumps", ru: "300 из 397 вместе с мостами, «ножом», бейсджампингом" },
+  bridge: { en: "300 of 397 with all stunts", ru: "300 из 397 вместе со всеми трюками" },
+  knife: { en: "300 of 397 with all stunts", ru: "300 из 397 вместе со всеми трюками" },
+  basejump: { en: "300 of 397 with all stunts", ru: "300 из 397 вместе со всеми трюками" },
+  race: { en: "30 of 40 races won", ru: "победы в 30 гонках из 40" },
+  range: { en: "42 of 42 gold medals", ru: "42 золотые медали из 42" },
+  arcade: { en: "4 of 4 games", ru: "4 игры из 4" },
+  pool: { en: "5 of 7 opponents", ru: "5 соперников из 7" },
+  golf: { en: "2 of 3 courses", ru: "2 поля из 3" },
+  bret: { en: "15 of 15 decks", ru: "15 мишеней из 15" },
+  bank: { en: "22 robberies, 8 vaults", ru: "22 ограбления, 8 хранилищ" },
+  payday: { en: "7 of 7 jobs", ru: "7 заданий из 7" },
+  smash: { en: "34 of 35", ru: "34 из 35" },
+  store: { en: "50 stick-ups", ru: "50 ограблений" },
+};
+
 const KIND_FIRST = new Set(["card", "flamingo", "magazine", "bank", "building", "package", "meteorite", "treasure", "waink", "safehouse"]);
 
 const byKind = new Map();
@@ -110,7 +149,20 @@ for (const cat of CATEGORIES) {
 
 export const typeOf = (id) => id.replace(/-\d+[a-z]?$/, "");
 
+// The source files many cocaine flamingos as hidden packages and some of the 99 gold doubloons as treasures; the
+// game counts them as flamingos and doubloons. Kenton's named doubloons ("Rusty Doubloon (...)") stay treasures.
+// Two of its shipwrecks are Kenton's dive sites rather than underwater discoveries, so they join his treasures.
+const NAME_RULES = [
+  { kind: "package", name: /\bcocaine flamingos?\b/i, cat: "flamingo" },
+  { kind: "treasure", name: /^gold doubloon$/i, cat: "doubloon" },
+  { type: "shipwreck", name: /dive site|strait/i, cat: "treasure" },
+];
+
 export function categoryOf(location) {
+  for (const rule of NAME_RULES) {
+    const fits = rule.kind ? location.kind === rule.kind : typeOf(location.id) === rule.type;
+    if (fits && rule.name.test(location.name ?? "")) return rule.cat;
+  }
   const kindCat = byKind.get(location.kind);
   if (kindCat && KIND_FIRST.has(location.kind)) return kindCat;
   return byType.get(typeOf(location.id)) ?? kindCat ?? "misc";

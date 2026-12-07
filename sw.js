@@ -1,8 +1,11 @@
-const VERSION = "v13";
+const VERSION = "v16";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = "data";
 const MEDIA_CACHE = "media";
 const MEDIA_LIMIT = 3000;
+// The in-game map tiles (about 31,000, 82 MB in all): kept once seen and across versions.
+const TILE_CACHE = "tiles-gtadb-day";
+const TILES = new URL("tiles/", self.location).href;
 // Shorter than the page's own fetch timeouts, so the cached copy arrives before the page gives up.
 const DATA_TIMEOUT = 3000;
 const SOURCE = "https://fbritoferreira.github.io/gta6/";
@@ -14,6 +17,8 @@ const SHELL = [
   "css/app.css",
   "js/main.js",
   "js/motion.js",
+  "js/night.js",
+  "js/reference.js",
   "js/categories.js",
   "js/coords.js",
   "js/glyphs.js",
@@ -29,6 +34,7 @@ const SHELL = [
   "vendor/fx/contour-lines/effect.js",
   "data/locations.json",
   "data/mapgenie.json",
+  "data/reference.json",
   "icons/icon.svg",
   "icons/apple-touch-icon.png",
   "icons/icon-192.png",
@@ -127,6 +133,18 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.split("?")[0] === LAZY_DATA) {
     event.respondWith(staleWhileRevalidate(event, request, DATA_CACHE));
+    return;
+  }
+  if (url.startsWith(TILES) && !url.endsWith("index.json")) {
+    event.respondWith(
+      caches.open(TILE_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const res = await fetch(request);
+        if (res.ok) event.waitUntil(cache.put(request, res.clone()).catch(() => {}));
+        return res;
+      }),
+    );
     return;
   }
   if (url.startsWith(MAP_GENIE_MEDIA)) {

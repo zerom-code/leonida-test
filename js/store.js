@@ -4,6 +4,9 @@ export const THEMES = ["current", "bay", "field", "atlas"];
 // High-volume services stay off until turned on in Filters, so the first view isn't a wall of pins.
 const DEFAULT_HIDDEN = ["vspawn", "weaponspawn", "bus", "transit", "parking", "helipad", "ev", "gas", "carwash", "atm", "clothing", "footwear", "haircut", "tattoo", "electronics", "comicshop", "streetfood", "cafe", "bar", "club", "civic"];
 
+// Categories added hidden after launch: hidden once for existing users too, then left to their choice.
+const NEW_HIDDEN = ["unconfirmed"];
+
 const strings = (value, fallback) => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : fallback);
 const bool = (value, fallback) => (typeof value === "boolean" ? value : fallback);
 
@@ -20,7 +23,10 @@ function load() {
   } catch {}
   if (!saved || typeof saved !== "object") saved = {};
   return {
-    hiddenCats: strings(saved.hiddenCats, DEFAULT_HIDDEN),
+    hiddenCats: [
+      ...strings(saved.hiddenCats, DEFAULT_HIDDEN),
+      ...NEW_HIDDEN.filter((k) => !strings(saved.knownHidden, []).includes(k)),
+    ],
     found: strings(saved.found, []),
     hideFound: bool(saved.hideFound, true),
     style: saved.style === "day" ? "day" : "night",
@@ -52,6 +58,7 @@ export function save() {
         installHintDismissed: state.installHintDismissed,
         lang: state.lang,
         theme: state.theme,
+        knownHidden: NEW_HIDDEN,
       }),
     );
   } catch {}

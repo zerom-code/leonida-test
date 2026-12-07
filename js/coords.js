@@ -11,8 +11,8 @@ export function toLngLat(x, y) {
   return [mx * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI];
 }
 
-// Upstream has tiles only for this part of the square; MapLibre skips requests outside it.
-const TILES = { x0: 160, y0: 160, x1: 832, y1: 800 };
+// The tiles cover only this part of the square; MapLibre skips requests outside it.
+const TILES = { x0: 96, y0: 96, x1: 928, y1: 928 };
 export const TILE_BOUNDS = [...toLngLat(TILES.x0, TILES.y1), ...toLngLat(TILES.x1, TILES.y0)];
 
 // Leonida itself takes up only the middle of the square.
@@ -21,16 +21,19 @@ export const ISLAND_BOUNDS = [toLngLat(ISLAND.x0, ISLAND.y1), toLngLat(ISLAND.x1
 const PAN_MARGIN = 260;
 export const PAN_BOUNDS = [toLngLat(ISLAND.x0 - PAN_MARGIN, ISLAND.y1 + PAN_MARGIN), toLngLat(ISLAND.x1 + PAN_MARGIN, ISLAND.y0 - PAN_MARGIN)];
 
-// MapLibre tile (512 px) at zoom z covers WORLD / 2^z units; the source names folders by f = z - 5,
-// with f < 0 kept in tiles-low/, and numbers tiles from the square's corner rather than the world's.
-export function tilePath(style, z, x, y) {
+// The in-game map from gtadb.org (tools/sync-tiles.mjs): 256 px tiles, level f has 4 * 2^f tiles across the square,
+// so a MapLibre tile at zoom z is level f = z - 5, numbered from the square's corner rather than the world's.
+// Levels -2 and -1 are built from level 0 for the zoomed-out view.
+export function tileKey(z, x, y) {
   const f = z - 5;
   const shift = (OFFSET / 1024) * 4 * 2 ** f;
-  return `${f < 0 ? "tiles-low" : "tiles"}/${style}/${f}/${f},${y - shift},${x - shift}.webp`;
+  return { f, key: `${y - shift},${x - shift}` };
 }
 
+export const tilePath = (f, key) => `tiles/day/${f}/${f},${key}.jpg`;
+
 export const TILE_MIN_ZOOM = 3;
-export const TILE_MAX_ZOOM = 10;
+export const TILE_MAX_ZOOM = 11;
 
 // Keeps only well-formed rings of [x, y] points and adds a bounding box for quick rejection.
 export function prepareArea(rings) {

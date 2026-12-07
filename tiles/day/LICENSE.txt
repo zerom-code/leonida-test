@@ -1,0 +1,3 @@
+GTA VI Map Tiles (CC BY 4.0) - https://map.gtadb.org - https://github.com/rolux/gtadb.org
+Licence: https://creativecommons.org/licenses/by/4.0/
+The underlying map imagery is Rockstar Games' in-game map.

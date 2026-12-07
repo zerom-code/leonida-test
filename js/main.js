@@ -1,6 +1,8 @@
 import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
-import { CATEGORIES, GROUPS, categoryOf } from "./categories.js";
-import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, pointInArea, prepareArea, tilePath, toLngLat } from "./coords.js";
+import { CATEGORIES, COMPLETION, GROUPS, categoryOf } from "./categories.js";
+import { applyReference, UNCONFIRMED } from "./reference.js";
+import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, pointInArea, prepareArea, tileKey, tilePath, toLngLat } from "./coords.js";
+import { toNight } from "./night.js";
 import { blipImage, blipSvg, fillIcons, uiIcon } from "./icons.js";
 import { applyStatic, getLang, localized, setLang, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
@@ -9,7 +11,8 @@ import { parseProgress, progressLink, requestPersistence, save, state, THEMES } 
 import { countUp, endLoadingGround, foundRing, hasIsland, hideHalo, irisSwitch, mountLoadingGround, reducedMotion, replay, showHalo } from "./motion.js";
 
 const SOURCE = "https://fbritoferreira.github.io/gta6/";
-const BACKGROUND = { night: "#09182c", day: "#045990" };
+// Open sea of the in-game map, and its night colour (night.js).
+const BACKGROUND = { night: "#081527", day: "#3790ae" };
 const GROUP_ORDER = ["places", "vehicle", "activity", "crime", "collect"];
 // Below this zoom pins are drawn as coloured dots: icons would only pile up into a solid blob.
 const ICON_ZOOM = 5;
@@ -26,6 +29,8 @@ const categoryNames = (key) => Object.values(catByKey.get(key)?.name ?? {});
 
 let locations = [];
 let byId = new Map();
+// Ids of pins dropped as a second copy of one object -> the pin kept for it (reference.js).
+let aliases = new Map();
 // Narrows the map: { kind: "search", items, query, picked? } or { kind: "progress", cat } for what's left in one category.
 // picked marks a single result chosen from the list rather than all matches of the typed query.
 let focus = null;
@@ -72,6 +77,43 @@ async function loadDistricts() {
 // if that id is gone from the live data, to the nearest location within MAP_GENIE_RADIUS map units.
 const MAP_GENIE_RADIUS = 0.5;
 
+// A found mark on a pin that turned out to be a second copy of an object moves to the pin kept for it.
+function moveFoundToAliases() {
+  let moved = false;
+  for (const [from, to] of aliases) {
+    if (!state.found.has(from)) continue;
+    state.found.delete(from);
+    state.found.add(to);
+    moved = true;
+  }
+  if (moved) save();
+}
+
+async function loadReference() {
+  const data = await fetchJson("data/reference.json", 20000).catch(() => null);
+  return data && typeof data === "object" ? data : null;
+}
+
+// A reference item the live data lacks becomes a location of its own, under the reference source's id.
+function referenceLocation(item, cat, source) {
+  return {
+    id: item.id,
+    name: str(item.name) || categoryName(cat),
+    x: item.x,
+    y: item.y,
+    kind: cat,
+    type: str(item.set),
+    area: "",
+    description: "",
+    screenshot: "",
+    set: str(item.set),
+    addedFrom: source,
+    mgDescriptions: [],
+    mgImages: [],
+    cat,
+  };
+}
+
 async function loadMapGenie() {
   const pins = await fetchArray("data/mapgenie.json", 20000).catch(() => []);
   return pins.filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -86,7 +128,9 @@ function attachMapGenie(pins) {
     grid.get(key).push(loc);
   }
   for (const pin of pins) {
-    let nearest = byId.get(pin.id) ?? null;
+    // A location added from Map Genie's own list sits exactly on its pin and takes it before any other.
+    const own = (grid.get(cell(pin.x, pin.y)) ?? []).find((l) => l.addedFrom === "mapgenie" && Math.hypot(l.x - pin.x, l.y - pin.y) < 0.05);
+    let nearest = own ?? byId.get(pin.id) ?? null;
     let best = nearest ? 0 : MAP_GENIE_RADIUS;
     for (let dx = -1; dx <= 1; dx++) {
       for (let dy = -1; dy <= 1; dy++) {
@@ -106,17 +150,21 @@ function attachMapGenie(pins) {
 }
 
 async function loadData() {
-  const [{ raw, live }, districts, mapGenie] = await Promise.all([loadLocations(), loadDistricts(), loadMapGenie()]);
+  const [{ raw, live }, districts, mapGenie, reference] = await Promise.all([loadLocations(), loadDistricts(), loadMapGenie(), loadReference()]);
 
-  locations = raw
+  const base = raw
     .filter((l) => l && typeof l.id === "string" && typeof l.name === "string" && Number.isFinite(l.x) && Number.isFinite(l.y))
     .map((l) => {
       const loc = { ...l, type: str(l.type), area: str(l.area), description: str(l.description), screenshot: str(l.screenshot), mgDescriptions: [], mgImages: [] };
       loc.cat = categoryOf(loc);
-      loc.district = districts.find((d) => pointInArea(l.x, l.y, d.area))?.name ?? "";
-      loc.lngLat = toLngLat(l.x, l.y);
       return loc;
     });
+  ({ locations, aliases } = applyReference(base, reference, referenceLocation));
+  moveFoundToAliases();
+  for (const loc of locations) {
+    loc.district = districts.find((d) => pointInArea(loc.x, loc.y, d.area))?.name ?? "";
+    loc.lngLat = toLngLat(loc.x, loc.y);
+  }
   byId = new Map(locations.map((l) => [l.id, l]));
   attachMapGenie(mapGenie);
   indexLocations(locations, categoryNames, searchTranslation);
@@ -188,11 +236,43 @@ function tileUrl(style) {
   return `gta6://${style}/{z}/{x}/{y}`;
 }
 
+// Tiles that exist, per level: the set has no tiles for open sea, which the background colour fills instead.
+const tileIndex = fetchJson("tiles/day/index.json", 20000)
+  .then((index) => new Map(Object.entries(index).map(([f, keys]) => [Number(f), new Set(keys)])))
+  .catch(() => null);
+
+let emptyTile;
+async function transparentTile() {
+  emptyTile ??= await new Promise((resolve) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    canvas.toBlob((blob) => resolve(blob.arrayBuffer()), "image/png");
+  });
+  return emptyTile.slice(0);
+}
+
+// One day tile set serves both styles: a night tile is the day tile recoloured (night.js).
+async function nightTile(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(bitmap.width, bitmap.height) : Object.assign(document.createElement("canvas"), { width: bitmap.width, height: bitmap.height });
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close?.();
+  const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  toNight(image.data);
+  ctx.putImageData(image, 0, 0);
+  const out = canvas.convertToBlob ? await canvas.convertToBlob({ type: "image/jpeg", quality: 0.9 }) : await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.9));
+  return out.arrayBuffer();
+}
+
 maplibregl.addProtocol("gta6", async (params, abortController) => {
   const [, style, z, x, y] = params.url.match(/^gta6:\/\/(\w+)\/(-?\d+)\/(\d+)\/(\d+)/);
-  const res = await fetch(SOURCE + tilePath(style, +z, +x, +y), { signal: abortController.signal });
+  const { f, key } = tileKey(+z, +x, +y);
+  const index = await tileIndex;
+  if (index && !index.get(f)?.has(key)) return { data: await transparentTile() };
+  const res = await fetch(tilePath(f, key), { signal: abortController.signal });
   if (!res.ok) throw new Error(`tile ${res.status}`);
-  return { data: await res.arrayBuffer() };
+  return { data: style === "night" ? await nightTile(await res.blob()) : await res.arrayBuffer() };
 });
 
 function createMap() {
@@ -204,7 +284,7 @@ function createMap() {
         base: {
           type: "raster",
           tiles: [tileUrl(state.style)],
-          tileSize: 512,
+          tileSize: 256,
           minzoom: TILE_MIN_ZOOM,
           maxzoom: TILE_MAX_ZOOM,
           bounds: TILE_BOUNDS,
@@ -275,7 +355,9 @@ function createMap() {
   map.addControl(
     new maplibregl.AttributionControl({
       compact: true,
-      customAttribution: '<a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)',
+      customAttribution:
+        '<a href="https://map.gtadb.org" target="_blank" rel="noopener">GTA VI Map Tiles</a> (CC BY 4.0) · ' +
+        '<a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a> (CC BY 4.0)',
     }),
     "bottom-right",
   );
@@ -501,7 +583,11 @@ function fillDetails(loc) {
   $("details-cat").innerHTML = `${badgeIcon(cat, {}, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(localized(cat.name))}`;
   $("details-title").textContent = loc.name;
   const place = [...new Set([loc.area, loc.district].filter(Boolean))].join(" · ");
-  $("details-meta").textContent = [loc.type !== loc.name ? loc.type : "", place].filter(Boolean).join(" — ");
+  const type = loc.set && loc.set !== loc.type ? [loc.type, loc.set].filter(Boolean).join(" · ") : loc.type;
+  $("details-meta").textContent = [type !== loc.name ? type : "", place].filter(Boolean).join(" — ");
+  const note = $("details-note");
+  note.hidden = loc.cat !== UNCONFIRMED;
+  if (!note.hidden) note.textContent = t("details.unconfirmed", { name: categoryName(loc.unconfirmedFrom) });
   fillDescription(loc);
   updateFoundButton();
 }
@@ -800,9 +886,9 @@ function updateFilterCounts() {
     $("groups").querySelector(`[data-group-toggle="${group.key}"]`).textContent = t(shown === keys.length ? "filters.hideGroup" : "filters.showGroup");
   }
 
-  const totalFound = locations.filter((l) => state.found.has(l.id)).length;
-  $("progress-text").textContent = t("filters.progress", { found: totalFound, total: locations.length });
-  $("progress-bar").style.inlineSize = `${(totalFound / Math.max(1, locations.length)) * 100}%`;
+  const { found: totalFound, total } = countedProgress();
+  $("progress-text").textContent = t("filters.progress", { found: totalFound, total });
+  $("progress-bar").style.inlineSize = `${(totalFound / Math.max(1, total)) * 100}%`;
   $("hide-found").checked = state.hideFound;
 
   const btnFound = $("btn-found");
@@ -818,14 +904,21 @@ function updateFilterCounts() {
 
 /* Progress sheet */
 
+// Locations that count towards progress: everything but the unconfirmed pins, which are outside every game count.
+function countedProgress() {
+  const counted = locations.filter((l) => l.cat !== UNCONFIRMED);
+  return { found: counted.filter((l) => state.found.has(l.id)).length, total: counted.length };
+}
+
 function renderProgress() {
   const stats = categoryStats();
-  const totalFound = [...stats.values()].reduce((sum, s) => sum + s.found, 0);
-  $("stats-text").textContent = t("stats.overall", { found: totalFound, total: locations.length, pct: percent(totalFound, locations.length) });
-  $("stats-bar").style.inlineSize = `${(totalFound / Math.max(1, locations.length)) * 100}%`;
+  const { found: totalFound, total } = countedProgress();
+  $("stats-text").textContent = t("stats.overall", { found: totalFound, total, pct: percent(totalFound, total) });
+  $("stats-bar").style.inlineSize = `${(totalFound / Math.max(1, total)) * 100}%`;
 
   $("stats-groups").innerHTML = GROUPS.map((group) => {
-    const cats = CATEGORIES.filter((c) => c.group === group.key && stats.has(c.key));
+    // Unconfirmed pins are outside every game count, so the progress sheet leaves them out.
+    const cats = CATEGORIES.filter((c) => c.group === group.key && stats.has(c.key) && c.key !== UNCONFIRMED);
     if (!cats.length) return "";
     const found = cats.reduce((sum, c) => sum + stats.get(c.key).found, 0);
     const total = cats.reduce((sum, c) => sum + stats.get(c.key).total, 0);
@@ -836,7 +929,7 @@ function renderProgress() {
         const name = localized(c.name);
         return `<li><button type="button" class="stat-row${done ? " done" : ""}" data-stat="${c.key}" aria-label="${escapeHtml(t("stats.rowAria", { name, found: s.found, total: s.total, done }))}">
           ${badgeIcon(c, { found: done })}
-          <span class="s-main"><span class="s-name">${escapeHtml(name)}</span><span class="s-bar"><span style="inline-size:${(s.found / s.total) * 100}%"></span></span></span>
+          <span class="s-main"><span class="s-name">${escapeHtml(name)}${COMPLETION[c.key] ? `<small class="s-need">${escapeHtml(t("stats.need", { text: localized(COMPLETION[c.key]) }))}</small>` : ""}</span><span class="s-bar"><span style="inline-size:${(s.found / s.total) * 100}%"></span></span></span>
           <span class="s-count"><b>${done ? uiIcon("check", 3) : ""}${s.found}/${s.total}</b><small>${percent(s.found, s.total)}%</small></span>
         </button></li>`;
       })
@@ -854,8 +947,7 @@ function animateProgress() {
   const sheet = $("progress-sheet");
   replay(sheet, "filling");
   setTimeout(() => sheet.classList.remove("filling"), 1000);
-  const total = locations.length;
-  const found = locations.filter((l) => state.found.has(l.id)).length;
+  const { found, total } = countedProgress();
   countUp(0, found, 1000, (n) => ($("stats-text").textContent = t("stats.overall", { found: n, total, pct: percent(n, total) })));
 }
 
@@ -1274,7 +1366,7 @@ async function importProgressFromHash() {
 
 // Only ids of loaded locations are taken, so a stale or crafted link can't add phantom progress.
 function mergeProgress(ids, ask) {
-  const fresh = [...new Set(ids)].filter((id) => byId.has(id) && !state.found.has(id));
+  const fresh = [...new Set(ids.map((id) => aliases.get(id) ?? id))].filter((id) => byId.has(id) && !state.found.has(id));
   if (!fresh.length) return toast(t("progress.nothingNew"));
   if (ask && !confirm(t("progress.confirm", { n: fresh.length }))) return;
   for (const id of fresh) state.found.add(id);
