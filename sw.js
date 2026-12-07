@@ -1,4 +1,4 @@
-const VERSION = "v9";
+const VERSION = "v10";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = "data";
 const MEDIA_CACHE = "media";
@@ -13,6 +13,7 @@ const SHELL = [
   "manifest.webmanifest",
   "css/app.css",
   "js/main.js",
+  "js/motion.js",
   "js/categories.js",
   "js/coords.js",
   "js/glyphs.js",
@@ -24,6 +25,8 @@ const SHELL = [
   "vendor/maplibre/maplibre-gl.mjs",
   "vendor/maplibre/maplibre-gl-worker.mjs",
   "vendor/maplibre/maplibre-gl.css",
+  "vendor/fx/fx.js",
+  "vendor/fx/contour-lines/effect.js",
   "data/locations.json",
   "data/mapgenie.json",
   "icons/icon.svg",

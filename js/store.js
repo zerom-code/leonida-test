@@ -1,4 +1,5 @@
 const KEY = "leonida-map:v1";
+export const THEMES = ["current", "bay", "field", "atlas"];
 
 // High-volume services stay off until turned on in Filters, so the first view isn't a wall of pins.
 const DEFAULT_HIDDEN = ["vspawn", "weaponspawn", "bus", "transit", "parking", "helipad", "ev", "gas", "carwash", "atm", "clothing", "footwear", "haircut", "tattoo", "electronics", "comicshop", "streetfood", "cafe", "bar", "club", "civic"];
@@ -26,6 +27,7 @@ function load() {
     view: validView(saved.view),
     installHintDismissed: bool(saved.installHintDismissed, false),
     lang: saved.lang === "ru" ? "ru" : "en",
+    theme: THEMES.includes(saved.theme) ? saved.theme : "current",
   };
 }
 
@@ -49,6 +51,7 @@ export function save() {
         view: state.view,
         installHintDismissed: state.installHintDismissed,
         lang: state.lang,
+        theme: state.theme,
       }),
     );
   } catch {}

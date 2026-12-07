@@ -5,7 +5,8 @@ import { blipImage, blipSvg, fillIcons, uiIcon } from "./icons.js";
 import { applyStatic, getLang, localized, setLang, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { groupResults, indexLocations, reindexDescriptions, search } from "./search.js";
-import { parseProgress, progressLink, requestPersistence, save, state } from "./store.js";
+import { parseProgress, progressLink, requestPersistence, save, state, THEMES } from "./store.js";
+import { countUp, endLoadingGround, foundRing, hasIsland, hideHalo, irisSwitch, mountLoadingGround, reducedMotion, replay, showHalo } from "./motion.js";
 
 const SOURCE = "https://fbritoferreira.github.io/gta6/";
 const BACKGROUND = { night: "#09182c", day: "#045990" };
@@ -15,6 +16,10 @@ const ICON_ZOOM = 5;
 const SPARSE_PINS = 400;
 
 const $ = (id) => document.getElementById(id);
+// Wide screens put the dock on the left and the details on the right instead of bottom sheets (see app.css).
+const sideLayout = () => matchMedia("(min-width: 1024px)").matches;
+// The side panel's 420px plus its 16px margin, as set in app.css.
+const DETAILS_SIDE_WIDTH = 436;
 const catByKey = new Map(CATEGORIES.map((c) => [c.key, c]));
 const categoryName = (key) => localized(catByKey.get(key)?.name);
 const categoryNames = (key) => Object.values(catByKey.get(key)?.name ?? {});
@@ -347,8 +352,21 @@ function mapTopEdge() {
 
 function overviewPadding() {
   const top = $("search-form").getBoundingClientRect().bottom + 12;
-  const bottom = innerHeight - $("btn-filters").closest(".dock").getBoundingClientRect().top + 12;
-  return { top, bottom, left: 16, right: 16 };
+  const dock = $("btn-filters").closest(".dock").getBoundingClientRect();
+  if (sideLayout()) return { top, bottom: 16, left: dock.right + 12, right: detailsLeftInset() + 16 };
+  return { top, bottom: innerHeight - dock.top + 12, left: 16, right: 16 };
+}
+
+// Horizontal offset from the screen centre to the middle of the map left free by the rail and the details panel.
+function sideCentreX() {
+  const { left } = overviewPadding();
+  const right = innerWidth - DETAILS_SIDE_WIDTH;
+  return (left + right) / 2 - innerWidth / 2;
+}
+
+// Width the details panel covers on the right in the side layout, 0 when it is closed.
+function detailsLeftInset() {
+  return sideLayout() && !$("details").hidden ? innerWidth - $("details").getBoundingClientRect().left : 0;
 }
 
 function fitTo(items) {
@@ -356,8 +374,13 @@ function fitTo(items) {
   if (!items.length) return;
   const bounds = new maplibregl.LngLatBounds();
   for (const l of items) bounds.extend(l.lngLat);
-  const { bottom } = overviewPadding();
-  map.fitBounds(bounds, { padding: { top: mapTopEdge() + 24, bottom: bottom + 16, left: 40, right: 40 }, maxZoom: 7.5, duration: 700 });
+  const { bottom, left, right } = overviewPadding();
+  const side = sideLayout();
+  map.fitBounds(bounds, {
+    padding: { top: mapTopEdge() + 24, bottom: bottom + 16, left: side ? left + 24 : 40, right: side ? right + 24 : 40 },
+    maxZoom: 7.5,
+    duration: 700,
+  });
 }
 
 function setStyle(style) {
@@ -368,6 +391,15 @@ function setStyle(style) {
   map.setPaintProperty("bg", "background-color", BACKGROUND[style]);
   document.documentElement.dataset.style = style;
   updateStyleButton();
+}
+
+const THEME_COLOR = { current: "#070a14", bay: "#04121a", field: "#0b0c0d", atlas: "#070a14" };
+
+function setTheme(theme) {
+  state.theme = THEMES.includes(theme) ? theme : "current";
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelector('meta[name="theme-color"]').content = THEME_COLOR[state.theme];
+  for (const radio of document.querySelectorAll('input[name="theme"]')) radio.checked = radio.value === state.theme;
 }
 
 function updateStyleButton() {
@@ -396,10 +428,18 @@ function openDetails(id, { pan = true } = {}) {
   document.body.classList.add("details-open");
   if (document.activeElement !== $("search")) $("details-title").focus({ preventScroll: true });
   map.getSource("selected").setData({ type: "Feature", geometry: { type: "Point", coordinates: loc.lngLat }, properties: {} });
+  showHalo(map, loc.lngLat);
+  if (!reducedMotion()) replay($("details-shot").querySelector(".shot-strip"), "settle");
 
   if (!pan) return;
   requestAnimationFrame(() => {
     const p = map.project(loc.lngLat);
+    if (sideLayout()) {
+      const { left } = overviewPadding();
+      const right = innerWidth - panel.offsetWidth - 16;
+      if (p.x > right - 30 || p.x < left + 20) map.panBy([p.x - (left + right) / 2, 0], { duration: 400 });
+      return;
+    }
     // The sheet is still sliding in, so take its resting position rather than its current one.
     const sheetTop = innerHeight - panel.offsetHeight;
     const top = $("search-form").getBoundingClientRect().bottom;
@@ -443,6 +483,8 @@ function fillGallery(loc) {
       },
       { once: true },
     );
+    // The first picture comes up out of a faint grey print once it has loaded.
+    if (!strip.children.length && !reducedMotion()) img.addEventListener("load", () => img.classList.add("develop"), { once: true });
     img.src = url;
     button.append(img);
     strip.append(button);
@@ -500,6 +542,7 @@ function closeDetails() {
   $("details").hidden = true;
   document.body.classList.remove("details-open");
   map.getSource("selected").setData({ type: "FeatureCollection", features: [] });
+  hideHalo();
 }
 
 function updateFoundButton() {
@@ -516,9 +559,19 @@ function toggleFound(id) {
   else state.found.add(id);
   save();
   render();
-  if (selectedId === id) updateFoundButton();
+  if (selectedId === id) {
+    updateFoundButton();
+    if (!wasFound) replay($("details-found"), "just");
+  }
+  if (wasFound) return;
+  const loc = byId.get(id);
+  foundRing(map, loc.lngLat);
   // The sheet stays open so "Next…" can follow right away; only the pin leaves the map.
-  if (!wasFound && state.hideFound) toast(t("toast.foundHidden"), () => toggleFound(id));
+  const inCat = locations.filter((l) => l.cat === loc.cat);
+  const found = inCat.filter((l) => state.found.has(l.id)).length;
+  const params = { name: categoryName(loc.cat), found, total: inCat.length };
+  const text = found === inCat.length ? t("toast.catComplete", params) : t(state.hideFound ? "toast.foundProgressHidden" : "toast.foundProgress", params);
+  toast(text, state.hideFound ? () => toggleFound(id) : null, { progress: [(found - 1) / inCat.length, found / inCat.length] });
 }
 
 const distance2 = (a, b) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
@@ -600,9 +653,14 @@ function goToLocation(loc) {
   cancelPendingOpen();
   map.stop();
   openDetails(loc.id, { pan: false });
-  const sheetTop = innerHeight - $("details").offsetHeight;
-  const y = (mapTopEdge() + sheetTop) / 2 - innerHeight / 2;
-  map.flyTo({ center: loc.lngLat, zoom: Math.max(map.getZoom(), ICON_ZOOM), offset: [0, y], duration: 700 });
+  let offset;
+  if (sideLayout()) {
+    offset = [sideCentreX(), (mapTopEdge() + innerHeight) / 2 - innerHeight / 2];
+  } else {
+    const sheetTop = innerHeight - $("details").offsetHeight;
+    offset = [0, (mapTopEdge() + sheetTop) / 2 - innerHeight / 2];
+  }
+  map.flyTo({ center: loc.lngLat, zoom: Math.max(map.getZoom(), ICON_ZOOM), offset, duration: 700 });
 }
 
 function openViewer(url, name) {
@@ -784,6 +842,17 @@ function renderProgress() {
   }).join("");
 }
 
+// Bars fill from empty and the total counts up, once each time the sheet opens.
+function animateProgress() {
+  if (reducedMotion()) return;
+  const sheet = $("progress-sheet");
+  replay(sheet, "filling");
+  setTimeout(() => sheet.classList.remove("filling"), 1000);
+  const total = locations.length;
+  const found = locations.filter((l) => state.found.has(l.id)).length;
+  countUp(0, found, 1000, (n) => ($("stats-text").textContent = t("stats.overall", { found: n, total, pct: percent(n, total) })));
+}
+
 // Shows only the unfound locations of one category, like a search does; a complete category just gets a toast.
 function focusCategory(cat) {
   closeSheet($("progress-sheet"));
@@ -827,6 +896,14 @@ function runSearch(text) {
   render();
 }
 
+// Escapes a result name and marks the first place the typed query appears in it.
+function markQuery(name, query) {
+  const q = (query ?? "").trim();
+  const i = q.length > 1 ? name.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  if (i < 0) return escapeHtml(name);
+  return `${escapeHtml(name.slice(0, i))}<mark>${escapeHtml(name.slice(i, i + q.length))}</mark>${escapeHtml(name.slice(i + q.length))}`;
+}
+
 function renderResults(result) {
   const box = $("search-results");
   const groups = groupResults(result, getLang());
@@ -849,7 +926,7 @@ function renderResults(result) {
     const sub = g.items.length > 1 ? `${catLabel} · ${t("search.items", { n: g.items.length })}` : [catLabel, first.district].filter(Boolean).join(" · ");
     rows.push(`<button type="button" class="result" data-group-index="${i}">
       ${badgeIcon(cat, { found: g.items.every((l) => state.found.has(l.id)) })}
-      <span class="r-name">${escapeHtml(g.name)}<span class="r-sub">${escapeHtml(sub)}</span></span>
+      <span class="r-name">${markQuery(g.name, focus?.query)}<span class="r-sub">${escapeHtml(sub)}</span></span>
       <span class="r-count">${g.items.length > 1 ? g.items.length : ""}</span>
     </button>`);
   }
@@ -881,7 +958,8 @@ function renderResults(result) {
         openDetails(id);
       };
       map.once("moveend", pendingOpen);
-      map.flyTo({ center: group.items[0].lngLat, zoom: Math.max(map.getZoom(), 7), duration: 700 });
+      const offset = sideLayout() ? [sideCentreX(), 0] : [0, 0];
+      map.flyTo({ center: group.items[0].lngLat, zoom: Math.max(map.getZoom(), 7), offset, duration: 700 });
     } else {
       fitTo(group.items);
     }
@@ -990,7 +1068,9 @@ function updateStatusChip(visibleCount) {
 let toastTimer;
 let toastUndo = null;
 // A note that follows a visible Undo toast joins it instead of replacing it, so Undo stays reachable.
-function toast(text, undo) {
+// On an iPhone with a Dynamic Island the note grows out of the island as a black capsule (.island in app.css).
+// progress: [from, to] as fractions draws a bar that fills from one to the other.
+function toast(text, undo, { progress } = {}) {
   const el = $("toast");
   clearTimeout(toastTimer);
   const hide = () => {
@@ -1003,14 +1083,23 @@ function toast(text, undo) {
     return;
   }
   toastUndo = undo ?? null;
-  el.innerHTML = `<span>${escapeHtml(text)}</span>${undo ? `<button type="button" class="chip-btn">${escapeHtml(t("toast.undo"))}</button>` : ""}`;
+  const island = hasIsland();
+  if (island !== el.classList.contains("island")) {
+    el.classList.remove("show");
+    el.classList.toggle("island", island);
+    void el.offsetWidth;
+  }
+  const bar = progress ? `<i class="toast-bar" style="--from:${progress[0]};--to:${progress[1]}"></i>` : "";
+  el.classList.toggle("has-bar", Boolean(progress));
+  el.classList.toggle("complete", Boolean(progress && progress[1] >= 1));
+  el.innerHTML = `<span>${escapeHtml(text)}</span>${undo ? `<button type="button" class="chip-btn">${escapeHtml(t("toast.undo"))}</button>` : ""}${bar}`;
   el.querySelector("button")?.addEventListener("click", () => {
     clearTimeout(toastTimer);
     hide();
     undo();
   });
   el.classList.add("show");
-  toastTimer = setTimeout(hide, undo ? 5000 : 1800);
+  toastTimer = setTimeout(hide, undo ? 5000 : progress ? 2600 : 1800);
 }
 
 // Slides a bottom sheet down from wherever it is, then runs done(); reopening removes .closing and cancels it.
@@ -1194,6 +1283,7 @@ function wireUi() {
     closeDetails();
     renderProgress();
     openSheet($("progress-sheet"));
+    animateProgress();
   });
   $("stats-groups").addEventListener("click", (e) => {
     const key = e.target.closest("[data-stat]")?.dataset.stat;
@@ -1201,7 +1291,18 @@ function wireUi() {
   });
   $("btn-found").addEventListener("click", () => setHideFound(!state.hideFound));
   $("hide-found").addEventListener("change", (e) => setHideFound(e.target.checked));
-  $("btn-style").addEventListener("click", () => setStyle(state.style === "night" ? "day" : "night"));
+  $("btn-style").addEventListener("click", (e) => irisSwitch(map, e.currentTarget, () => setStyle(state.style === "night" ? "day" : "night")));
+  // A pressed dock button's icon answers with a short pop once the click has changed it.
+  $("btn-filters").closest(".dock").addEventListener("click", (e) => {
+    const icon = e.target.closest(".dock-btn")?.querySelector("[data-icon]");
+    if (icon && !reducedMotion()) setTimeout(() => replay(icon, "pop"));
+  });
+  for (const radio of document.querySelectorAll('input[name="theme"]')) {
+    radio.addEventListener("change", () => {
+      setTheme(radio.value);
+      save();
+    });
+  }
   $("btn-reset").addEventListener("click", () => map.fitBounds(ISLAND_BOUNDS, { padding: overviewPadding(), duration: 700 }));
   $("show-all").addEventListener("click", () => setAllCategories(true));
   $("hide-all").addEventListener("click", () => setAllCategories(false));
@@ -1305,6 +1406,8 @@ function applyLanguage() {
 }
 
 async function start() {
+  setTheme(state.theme);
+  mountLoadingGround($("loading"), state.theme);
   state.lang = setLang(state.lang);
   applyLanguage();
   fillIcons();
@@ -1322,6 +1425,7 @@ async function start() {
     dataInfo = { n: locations.length, live };
     $("data-info").textContent = t("data.info", dataInfo);
     $("loading").classList.add("done");
+    endLoadingGround($("map"));
     setupInstallHint();
     requestPersistence();
     loadTranslationsIfNeeded();
@@ -1329,8 +1433,8 @@ async function start() {
     addEventListener("hashchange", importProgressFromHash);
   } catch (err) {
     console.error(err);
-    const el = $("loading");
-    el.classList.add("error");
+    $("loading").classList.add("error");
+    const el = $("loading-text");
     el.dataset.i18n = "loading.error";
     el.textContent = t("loading.error");
   }

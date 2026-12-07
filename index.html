@@ -120,11 +120,20 @@
         <button type="button" class="btn small ghost" id="progress-paste" data-i18n="progress.paste">Paste link</button>
       </div>
     </section>
+    <section class="theme-pick" aria-labelledby="theme-title">
+      <h2 id="theme-title" data-i18n="theme.title">Look</h2>
+      <div class="theme-list" role="radiogroup" aria-labelledby="theme-title">
+        <label class="theme-opt"><input type="radio" name="theme" value="current"><span class="theme-sw" style="--sw-bg:#141829;--sw-a:#ff3d8b;--sw-b:#ffb547" aria-hidden="true"></span><span data-i18n="theme.current">Sunset</span></label>
+        <label class="theme-opt"><input type="radio" name="theme" value="bay"><span class="theme-sw" style="--sw-bg:#0a2430;--sw-a:#ff6b4a;--sw-b:#ff8a5c" aria-hidden="true"></span><span data-i18n="theme.bay">Bay</span></label>
+        <label class="theme-opt"><input type="radio" name="theme" value="field"><span class="theme-sw" style="--sw-bg:#151618;--sw-a:#ffb547;--sw-b:#ffb547" aria-hidden="true"></span><span data-i18n="theme.field">Instrument</span></label>
+        <label class="theme-opt"><input type="radio" name="theme" value="atlas"><span class="theme-sw" style="--sw-bg:#f3ede2;--sw-a:#c2410c;--sw-b:#d9622b" aria-hidden="true"></span><span data-i18n="theme.atlas">Atlas</span></label>
+      </div>
+    </section>
     <div class="groups" id="groups"></div>
     <footer class="credits">
       <p><span data-i18n="credits.data">Data, tiles and screenshots:</span> <a href="https://github.com/fbritoferreira/gta6" target="_blank" rel="noopener">Open GTA 6 Map</a>
         (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)<span data-i18n="credits.community">, by the player community.</span>
-        <span data-i18n="credits.names">Category names follow the source data.</span> <span data-i18n="credits.icons">Icons:</span> <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC).</p>
+        <span data-i18n="credits.names">Category names follow the source data.</span> <span data-i18n="credits.icons">Icons:</span> <a href="https://lucide.dev" target="_blank" rel="noopener">Lucide</a> (ISC). <span data-i18n="credits.ground">Loading ground:</span> tasteskill (MIT).</p>
       <p data-i18n="credits.unofficial">Unofficial fan-made map, not affiliated with Rockstar Games.</p>
       <p id="data-info"></p>
     </footer>
@@ -155,6 +164,9 @@
   </aside>
 
   <div class="toast" id="toast" role="status"></div>
-  <div class="loading" id="loading" role="status" data-i18n="loading">Loading map…</div>
+  <div class="loading" id="loading">
+    <strong class="loading-title" aria-hidden="true">Leonida Map</strong>
+    <span id="loading-text" role="status" data-i18n="loading">Loading map…</span>
+  </div>
 </body>
 </html>

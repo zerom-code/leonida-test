@@ -64,7 +64,9 @@ const STRINGS = {
     "details.translation": "Translation",
     "details.mgSource": "From Map Genie",
 
-    "toast.foundHidden": "Marked as found and hidden",
+    "toast.foundProgress": ({ name, found, total }) => `${name} · ${found}/${total}`,
+    "toast.foundProgressHidden": ({ name, found, total }) => `${name} · ${found}/${total} · hidden`,
+    "toast.catComplete": ({ name, total }) => `${name}: all ${total} found`,
     "toast.undo": "Undo",
     "toast.foundHiddenAll": "Found items hidden",
     "toast.foundShownAll": "Found items shown",
@@ -96,6 +98,11 @@ const STRINGS = {
     "filters.hideGroup": "Hide group",
     "filters.showGroup": "Show group",
     "lang.label": "Language",
+    "theme.title": "Look",
+    "theme.current": "Sunset",
+    "theme.bay": "Bay",
+    "theme.field": "Instrument",
+    "theme.atlas": "Atlas",
 
     "progress.hint": "Safari and the Home Screen app keep progress separately. Copy the link in one and paste it in the other.",
     "progress.copy": "Copy progress link",
@@ -113,6 +120,7 @@ const STRINGS = {
     "credits.community": ", by the player community.",
     "credits.names": "Category names follow the source data.",
     "credits.icons": "Icons:",
+    "credits.ground": "Loading ground:",
     "credits.unofficial": "Unofficial fan-made map, not affiliated with Rockstar Games.",
     "data.info": ({ n, live }) =>
       `${n} ${pluralEn(n, "pin", "pins")}. ${live ? "Fresh data loaded from the network." : "Offline: showing the saved data snapshot."}`,
@@ -181,7 +189,9 @@ const STRINGS = {
     "details.translation": "Перевод",
     "details.mgSource": "Из Map Genie",
 
-    "toast.foundHidden": "Отмечено найденным и скрыто",
+    "toast.foundProgress": ({ name, found, total }) => `${name} · ${found}/${total}`,
+    "toast.foundProgressHidden": ({ name, found, total }) => `${name} · ${found}/${total} · скрыто`,
+    "toast.catComplete": ({ name, total }) => `${name}: найдены все ${total}`,
     "toast.undo": "Отменить",
     "toast.foundHiddenAll": "Найденное скрыто",
     "toast.foundShownAll": "Найденное показано",
@@ -213,6 +223,11 @@ const STRINGS = {
     "filters.hideGroup": "Скрыть группу",
     "filters.showGroup": "Показать группу",
     "lang.label": "Язык",
+    "theme.title": "Оформление",
+    "theme.current": "Закат",
+    "theme.bay": "Залив",
+    "theme.field": "Прибор",
+    "theme.atlas": "Атлас",
 
     "progress.hint": "Safari и приложение на экране «Домой» хранят прогресс отдельно. Скопируйте ссылку в одном и вставьте в другом.",
     "progress.copy": "Копировать ссылку",
@@ -231,6 +246,7 @@ const STRINGS = {
     "credits.community": ", сообщество игроков.",
     "credits.names": "Названия категорий переведены.",
     "credits.icons": "Иконки:",
+    "credits.ground": "Фон загрузки:",
     "credits.unofficial": "Неофициальная фанатская карта, не связана с Rockstar Games.",
     "data.info": ({ n, live }) =>
       `${n} ${pluralRu(n, "метка", "метки", "меток")}. ${live ? "Данные свежие, загружены из сети." : "Нет сети: показан сохранённый снимок данных."}`,
