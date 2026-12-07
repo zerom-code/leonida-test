@@ -28,6 +28,8 @@ function load() {
       ...NEW_HIDDEN.filter((k) => !strings(saved.knownHidden, []).includes(k)),
     ],
     found: strings(saved.found, []),
+    // "category|subcategory" of subcategories turned off while their category stays on.
+    hiddenSubs: strings(saved.hiddenSubs, []),
     hideFound: bool(saved.hideFound, true),
     style: saved.style === "day" ? "day" : "night",
     view: validView(saved.view),
@@ -42,6 +44,7 @@ const saved = load();
 export const state = {
   ...saved,
   hiddenCats: new Set(saved.hiddenCats),
+  hiddenSubs: new Set(saved.hiddenSubs),
   found: new Set(saved.found),
 };
 
@@ -51,6 +54,7 @@ export function save() {
       KEY,
       JSON.stringify({
         hiddenCats: [...state.hiddenCats],
+        hiddenSubs: [...state.hiddenSubs],
         found: [...state.found],
         hideFound: state.hideFound,
         style: state.style,

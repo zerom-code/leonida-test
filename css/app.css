@@ -572,10 +572,10 @@ dialog:modal { overscroll-behavior: contain; }
   user-select: none;
   cursor: pointer;
 }
-.cat-row:has(input:not(:checked)) { opacity: 0.45; background: transparent; box-shadow: none; }
+.cat-row:has(input:not(:checked):not(:indeterminate)) { opacity: 0.45; background: transparent; box-shadow: none; }
 .cat-row .c-name { font-weight: 600; font-size: 15px; overflow-wrap: break-word; }
 .cat-row .c-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-.cat-row input {
+:is(.cat-row, .sub-row) input {
   appearance: none;
   inline-size: 24px;
   block-size: 24px;
@@ -585,9 +585,75 @@ dialog:modal { overscroll-behavior: contain; }
   display: grid;
   place-items: center;
 }
-.cat-row input:checked { border-color: transparent; background: var(--sunset); box-shadow: 0 0 10px rgb(255 61 139 / 0.4); }
-.cat-row input:checked::after { content: ""; inline-size: 6px; block-size: 11px; border: solid #fff; border-width: 0 2.5px 2.5px 0; rotate: 45deg; translate: 0 -1px; }
-.cat-row input:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+:is(.cat-row, .sub-row) input:checked { border-color: transparent; background: var(--sunset); box-shadow: 0 0 10px rgb(255 61 139 / 0.4); }
+:is(.cat-row, .sub-row) input:checked::after { content: ""; inline-size: 6px; block-size: 11px; border: solid #fff; border-width: 0 2.5px 2.5px 0; rotate: 45deg; translate: 0 -1px; }
+:is(.cat-row, .sub-row) input:focus-visible { outline: 2px solid var(--pink); outline-offset: 2px; }
+
+/* Subcategories (card sets, gangs, WAiNK groups): a chevron opens them under their category, each with its own tick. */
+.cat-row.has-subs { grid-template-columns: 34px 1fr 36px auto 26px; }
+.sub-expand {
+  display: grid;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.sub-expand svg { inline-size: 20px; block-size: 20px; transition: rotate 200ms var(--ease); }
+.sub-expand[aria-expanded="true"] { color: var(--text); background: var(--panel-raised); }
+.sub-expand[aria-expanded="true"] svg { rotate: 180deg; }
+.sub-expand::before { content: ""; position: absolute; inset: -4px; }
+.sub-expand { position: relative; }
+.subs { display: grid; gap: 2px; margin: 4px 0 6px 44px; padding: 0; list-style: none; }
+.subs[hidden] { display: none; }
+.sub-row {
+  display: grid;
+  grid-template-columns: 1fr auto 26px;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: var(--panel-raised);
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sub-row:has(input:not(:checked)) { opacity: 0.45; background: transparent; }
+.sub-row .c-name { font-size: 14px; font-weight: 600; overflow-wrap: break-word; }
+.sub-row .c-count { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* A category with some subcategories off: a dash instead of the tick, on the same fill. */
+:is(.cat-row, .sub-row) input:indeterminate { border-color: transparent; background: var(--sunset); }
+:is(.cat-row, .sub-row) input:indeterminate::after { content: ""; inline-size: 10px; block-size: 2.5px; border: 0; border-radius: 2px; background: #fff; rotate: 0deg; translate: 0 0; }
+.stat-line { display: flex; align-items: center; gap: 4px; }
+.stat-line .stat-row { flex: 1; min-inline-size: 0; }
+.sub-stat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px auto;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--panel-raised);
+  text-align: start;
+}
+.sub-stat .s-name { font-size: 14px; font-weight: 600; overflow-wrap: break-word; }
+.sub-stat .s-count b { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sub-stat .s-count svg { inline-size: 13px; block-size: 13px; }
+.sub-stat.done .s-bar span { background: #1fbf75; }
+.sub-stat.done .s-count b { color: #4ade80; }
+@media (hover: hover) and (pointer: fine) {
+  .sub-expand:hover { color: var(--text); background: var(--panel-raised); }
+  .sub-row, .sub-stat { transition: background-color 150ms var(--ease), opacity 150ms var(--ease); }
+  .sub-row:hover, .sub-stat:hover { background: rgb(255 255 255 / 0.1); }
+}
 
 .badge-icon { inline-size: 34px; block-size: 34px; display: block; }
 
@@ -800,7 +866,7 @@ body.details-open .toast { inset-block-end: min(72dvh, 660px); }
 @keyframes tick {
   from { transform: scale(0.7); opacity: 0; }
 }
-.cat-row input:checked::after { animation: tick 160ms var(--ease-enter); }
+:is(.cat-row, .sub-row) input:checked::after { animation: tick 160ms var(--ease-enter); }
 
 .details, .sheet { transition-timing-function: var(--ease-enter); transition-duration: 0.34s; }
 @starting-style { .sheet[open]::backdrop { opacity: 0; } }
@@ -1094,9 +1160,9 @@ html[data-theme="field"] :is(.btn, .chip-btn, .lang-switch, .lang-switch label, 
 html[data-theme="field"] .details, html[data-theme="field"] .sheet { border-radius: 14px 14px 0 0; }
 html[data-theme="field"] :is(.shot, .cat-row, .stat-row, .switch-row, .stats-total, .result, .search-results, .install-hint, .theme-opt) { border-radius: 8px; }
 html[data-theme="field"] .cat-chip { border-radius: 6px; }
-html[data-theme="field"] .cat-row input { border-radius: 4px; }
-html[data-theme="field"] .cat-row input:checked { box-shadow: none; }
-html[data-theme="field"] .cat-row input:checked::after { border-color: #17110a; }
+html[data-theme="field"] :is(.cat-row, .sub-row) input { border-radius: 4px; }
+html[data-theme="field"] :is(.cat-row, .sub-row) input:checked { box-shadow: none; }
+html[data-theme="field"] :is(.cat-row, .sub-row) input:checked::after { border-color: #17110a; }
 html[data-theme="field"] :is(.btn.primary, .chip-btn, .lang-switch label:has(:checked)) { color: #17110a; text-shadow: none; background: var(--amber); box-shadow: none; }
 html[data-theme="field"] .btn { background: rgb(255 255 255 / 0.06); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
 html[data-theme="field"] .btn.primary.done { background: #2ea36b; color: #fff; }
@@ -1142,8 +1208,8 @@ html[data-theme="atlas"] .dock-btn[aria-pressed="true"] { background: rgb(40 30 
 html[data-theme="atlas"] .grabber::after { background: rgb(40 30 20 / 0.25); }
 html[data-theme="atlas"] .details-close { background: rgb(247 242 233 / 0.8); }
 html[data-theme="atlas"] .cat-row { box-shadow: none; }
-html[data-theme="atlas"] .cat-row input { border-color: rgb(40 30 20 / 0.3); }
-html[data-theme="atlas"] .cat-row input:checked { box-shadow: none; }
+html[data-theme="atlas"] :is(.cat-row, .sub-row) input { border-color: rgb(40 30 20 / 0.3); }
+html[data-theme="atlas"] :is(.cat-row, .sub-row) input:checked { box-shadow: none; }
 html[data-theme="atlas"] :is(a, .desc-toggle, .mg-desc a, .result.all, .result mark) { color: #b4400f; }
 html[data-theme="atlas"] .s-bar { background: rgb(40 30 20 / 0.1); }
 html[data-theme="atlas"] .lang-switch label:has(:checked) { background: #c2410c; }

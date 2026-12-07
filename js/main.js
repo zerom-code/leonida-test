@@ -1,5 +1,5 @@
 import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
-import { CATEGORIES, COMPLETION, GROUPS, categoryOf } from "./categories.js";
+import { CATEGORIES, COMPLETION, GROUPS, categoryOf, subOf } from "./categories.js";
 import { applyReference, UNCONFIRMED } from "./reference.js";
 import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, pointInArea, prepareArea, tileKey, tilePath, toLngLat } from "./coords.js";
 import { toNight } from "./night.js";
@@ -31,7 +31,11 @@ let locations = [];
 let byId = new Map();
 // Ids of pins dropped as a second copy of one object -> the pin kept for it (reference.js).
 let aliases = new Map();
-// Narrows the map: { kind: "search", items, query, picked? } or { kind: "progress", cat } for what's left in one category.
+// Category key -> its subcategories in display order (card sets, gangs, WAiNK groups, Kenton's wrecks).
+let subsByCat = new Map();
+const subKey = (cat, sub) => `${cat}|${sub}`;
+// Narrows the map: { kind: "search", items, query, picked? } or { kind: "progress", cat, sub? } for what's left in one
+// category or one of its subcategories.
 // picked marks a single result chosen from the list rather than all matches of the typed query.
 let focus = null;
 let selectedId = null;
@@ -102,11 +106,11 @@ function referenceLocation(item, cat, source) {
     x: item.x,
     y: item.y,
     kind: cat,
-    type: str(item.set),
+    type: "",
     area: "",
     description: "",
     screenshot: "",
-    set: str(item.set),
+    sub: str(item.sub),
     addedFrom: source,
     mgDescriptions: [],
     mgImages: [],
@@ -159,8 +163,21 @@ async function loadData() {
       loc.cat = categoryOf(loc);
       return loc;
     });
-  ({ locations, aliases } = applyReference(base, reference, referenceLocation));
+  let refSubs;
+  ({ locations, aliases, subs: refSubs } = applyReference(base, reference, referenceLocation));
   moveFoundToAliases();
+  subsByCat = new Map(refSubs);
+  for (const loc of locations) {
+    if (loc.sub || subsByCat.has(loc.cat)) continue;
+    loc.sub = subOf(loc);
+  }
+  for (const loc of locations) {
+    if (!loc.sub || refSubs.has(loc.cat)) continue;
+    if (!subsByCat.has(loc.cat)) subsByCat.set(loc.cat, []);
+    const list = subsByCat.get(loc.cat);
+    if (!list.includes(loc.sub)) list.push(loc.sub);
+  }
+  for (const [cat, list] of subsByCat) if (!refSubs.has(cat)) list.sort((a, b) => a.localeCompare(b));
   for (const loc of locations) {
     loc.district = districts.find((d) => pointInArea(loc.x, loc.y, d.area))?.name ?? "";
     loc.lngLat = toLngLat(loc.x, loc.y);
@@ -195,12 +212,32 @@ function loadTranslationsIfNeeded() {
 }
 
 function visibleLocations() {
-  if (focus?.kind === "progress") return locations.filter((l) => l.cat === focus.cat && !state.found.has(l.id));
+  if (focus?.kind === "progress") return locations.filter((l) => l.cat === focus.cat && (!focus.sub || l.sub === focus.sub) && !state.found.has(l.id));
   return shownByFilters(focus ? focus.items : locations);
 }
 
+// Hidden by the filters: its category is off, or its subcategory within it.
+const filteredOut = (l) => state.hiddenCats.has(l.cat) || Boolean(l.sub && state.hiddenSubs.has(subKey(l.cat, l.sub)));
+
+// Turns a category back on with all its subcategories.
+function showCategory(cat) {
+  state.hiddenCats.delete(cat);
+  for (const sub of subsByCat.get(cat) ?? []) state.hiddenSubs.delete(subKey(cat, sub));
+}
+
+// Turns on what hides a location, leaving its category's other subcategories as they were; true if anything changed.
+function unhide(loc) {
+  if (!filteredOut(loc)) return false;
+  if (state.hiddenCats.delete(loc.cat)) {
+    // A category that was off comes back with only this subcategory, as if just this one had been ticked.
+    for (const sub of subsByCat.get(loc.cat) ?? []) state.hiddenSubs.add(subKey(loc.cat, sub));
+  }
+  if (loc.sub) state.hiddenSubs.delete(subKey(loc.cat, loc.sub));
+  return true;
+}
+
 function shownByFilters(pool) {
-  const shown = pool.filter((l) => !state.hiddenCats.has(l.cat));
+  const shown = pool.filter((l) => !filteredOut(l));
   return state.hideFound ? shown.filter((l) => !state.found.has(l.id)) : shown;
 }
 
@@ -583,7 +620,7 @@ function fillDetails(loc) {
   $("details-cat").innerHTML = `${badgeIcon(cat, {}, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(localized(cat.name))}`;
   $("details-title").textContent = loc.name;
   const place = [...new Set([loc.area, loc.district].filter(Boolean))].join(" · ");
-  const type = loc.set && loc.set !== loc.type ? [loc.type, loc.set].filter(Boolean).join(" · ") : loc.type;
+  const type = loc.sub && loc.sub !== loc.type ? [loc.type, loc.sub].filter(Boolean).join(" · ") : loc.type;
   $("details-meta").textContent = [type !== loc.name ? type : "", place].filter(Boolean).join(" — ");
   const note = $("details-note");
   note.hidden = loc.cat !== UNCONFIRMED;
@@ -731,7 +768,7 @@ function revealLocation(loc) {
     focus = null;
     resetSearchInput();
   }
-  if (focus?.kind !== "progress" && state.hiddenCats.delete(loc.cat)) {
+  if (focus?.kind !== "progress" && unhide(loc)) {
     save();
     changes.push(t("toast.catShown", { name: categoryName(loc.cat) }));
   }
@@ -805,14 +842,31 @@ function buildFilters() {
     const cats = CATEGORIES.filter((c) => c.group === group.key && totals.get(c.key));
     if (!cats.length) return "";
     const rows = cats
-      .map(
-        (c) => `<li><label class="cat-row">
+      .map((c) => {
+        const subs = subsByCat.get(c.key) ?? [];
+        const name = localized(c.name);
+        const expand = subs.length
+          ? `<button type="button" class="sub-expand" data-expand="${c.key}" aria-expanded="false" aria-controls="subs-${c.key}" aria-label="${escapeHtml(t("filters.subsAria", { name }))}">${uiIcon("chevron-down", 2.4)}</button>`
+          : "";
+        const list = subs.length
+          ? `<ul class="subs" id="subs-${c.key}" hidden>${subs
+              .map(
+                (sub) => `<li><label class="sub-row">
+                  <span class="c-name">${escapeHtml(sub)}</span>
+                  <span class="c-count" data-sub-count="${escapeHtml(subKey(c.key, sub))}"></span>
+                  <input type="checkbox" data-sub="${escapeHtml(subKey(c.key, sub))}">
+                </label></li>`,
+              )
+              .join("")}</ul>`
+          : "";
+        return `<li><label class="cat-row${subs.length ? " has-subs" : ""}">
           ${badgeIcon(c)}
-          <span class="c-name">${escapeHtml(localized(c.name))}</span>
+          <span class="c-name">${escapeHtml(name)}</span>
+          ${expand}
           <span class="c-count" data-count="${c.key}"></span>
           <input type="checkbox" data-cat="${c.key}">
-        </label></li>`,
-      )
+        </label>${list}</li>`;
+      })
       .join("");
     return `<section class="group" data-group="${group.key}">
       <div class="group-head">
@@ -828,27 +882,57 @@ function buildFilters() {
 function wireFilters() {
   $("groups").addEventListener("change", (e) => {
     const key = e.target.dataset.cat;
-    if (!key) return;
-    if (e.target.checked) state.hiddenCats.delete(key);
-    else hideCategories([key]);
+    const sub = e.target.dataset.sub;
+    if (key) {
+      if (e.target.checked) showCategory(key);
+      else hideCategories([key]);
+    } else if (sub) {
+      toggleSub(sub, e.target.checked);
+    } else return;
     save();
     render();
   });
   $("groups").addEventListener("click", (e) => {
+    const expand = e.target.closest("[data-expand]");
+    if (expand) {
+      // The button sits inside the category's label: keep the click from reaching its checkbox.
+      e.preventDefault();
+      const open = expand.getAttribute("aria-expanded") !== "true";
+      expand.setAttribute("aria-expanded", String(open));
+      $(`subs-${expand.dataset.expand}`).hidden = !open;
+      return;
+    }
     const groupKey = e.target.closest("[data-group-toggle]")?.dataset.groupToggle;
     if (!groupKey) return;
     const keys = groupCategoryKeys(groupKey);
     const allShown = keys.every((k) => !state.hiddenCats.has(k));
     if (allShown) hideCategories(keys);
-    else for (const k of keys) state.hiddenCats.delete(k);
+    else for (const k of keys) showCategory(k);
     save();
     render();
   });
 }
 
+// One subcategory on or off. Ticking one in a category that is off turns the category on with just that one;
+// unticking the last one turns the whole category off, so ticking the category again brings all of them back.
+function toggleSub(key, on) {
+  const cat = key.slice(0, key.indexOf("|"));
+  const subs = subsByCat.get(cat) ?? [];
+  if (on) {
+    if (state.hiddenCats.delete(cat)) for (const sub of subs) state.hiddenSubs.add(subKey(cat, sub));
+    state.hiddenSubs.delete(key);
+    return;
+  }
+  state.hiddenSubs.add(key);
+  if (subs.every((sub) => state.hiddenSubs.has(subKey(cat, sub)))) hideCategories([cat]);
+}
+
 // The category view ignores filters, so hiding its own category ends it.
 function hideCategories(keys) {
-  for (const k of keys) state.hiddenCats.add(k);
+  for (const k of keys) {
+    state.hiddenCats.add(k);
+    for (const sub of subsByCat.get(k) ?? []) state.hiddenSubs.delete(subKey(k, sub));
+  }
   if (focus?.kind === "progress" && keys.includes(focus.cat)) focus = null;
 }
 
@@ -856,14 +940,19 @@ function groupCategoryKeys(groupKey) {
   return [...$("groups").querySelectorAll(`[data-group="${groupKey}"] [data-cat]`)].map((i) => i.dataset.cat);
 }
 
-// Found and total locations per category key.
+// Found and total locations per category key, and per "category|subcategory" key.
 function categoryStats() {
   const stats = new Map();
-  for (const l of locations) {
-    const s = stats.get(l.cat) ?? { found: 0, total: 0 };
+  const add = (key, found) => {
+    const s = stats.get(key) ?? { found: 0, total: 0 };
     s.total++;
-    if (state.found.has(l.id)) s.found++;
-    stats.set(l.cat, s);
+    if (found) s.found++;
+    stats.set(key, s);
+  };
+  for (const l of locations) {
+    const found = state.found.has(l.id);
+    add(l.cat, found);
+    if (l.sub) add(subKey(l.cat, l.sub), found);
   }
   return stats;
 }
@@ -873,7 +962,22 @@ const percent = (found, total) => Math.floor((found / Math.max(1, total)) * 100)
 
 function updateFilterCounts() {
   const stats = categoryStats();
-  for (const input of $("groups").querySelectorAll("[data-cat]")) input.checked = !state.hiddenCats.has(input.dataset.cat);
+  for (const input of $("groups").querySelectorAll("[data-cat]")) {
+    const cat = input.dataset.cat;
+    const subs = subsByCat.get(cat) ?? [];
+    const hiddenSubs = subs.filter((sub) => state.hiddenSubs.has(subKey(cat, sub))).length;
+    input.checked = !state.hiddenCats.has(cat);
+    // Ticked but some of its subcategories off: shown as mixed.
+    input.indeterminate = input.checked && hiddenSubs > 0;
+  }
+  for (const input of $("groups").querySelectorAll("[data-sub]")) {
+    const key = input.dataset.sub;
+    input.checked = !state.hiddenCats.has(key.slice(0, key.indexOf("|"))) && !state.hiddenSubs.has(key);
+  }
+  for (const el of $("groups").querySelectorAll("[data-sub-count]")) {
+    const { found, total } = stats.get(el.dataset.subCount) ?? { found: 0, total: 0 };
+    el.textContent = `${found}/${total}`;
+  }
   for (const el of $("groups").querySelectorAll("[data-count]")) {
     const { found, total } = stats.get(el.dataset.count);
     el.textContent = `${found}/${total}`;
@@ -898,7 +1002,8 @@ function updateFilterCounts() {
 
   const allCats = [...$("groups").querySelectorAll("[data-cat]")].length;
   const shownCats = allCats - [...state.hiddenCats].filter((k) => stats.has(k)).length;
-  $("filters-badge").hidden = shownCats === allCats;
+  const someSubsOff = [...state.hiddenSubs].some((key) => !state.hiddenCats.has(key.slice(0, key.indexOf("|"))));
+  $("filters-badge").hidden = shownCats === allCats && !someSubsOff;
   $("btn-filters").setAttribute("aria-label", shownCats === allCats ? t("filters.allAria") : t("filters.someAria", { shown: shownCats, total: allCats }));
 }
 
@@ -927,11 +1032,27 @@ function renderProgress() {
         const s = stats.get(c.key);
         const done = s.found === s.total;
         const name = localized(c.name);
-        return `<li><button type="button" class="stat-row${done ? " done" : ""}" data-stat="${c.key}" aria-label="${escapeHtml(t("stats.rowAria", { name, found: s.found, total: s.total, done }))}">
+        const subs = subsByCat.get(c.key) ?? [];
+        const subRows = subs
+          .map((sub) => {
+            const ss = stats.get(subKey(c.key, sub)) ?? { found: 0, total: 0 };
+            const subDone = ss.total > 0 && ss.found === ss.total;
+            return `<li><button type="button" class="sub-stat${subDone ? " done" : ""}" data-stat="${c.key}" data-sub="${escapeHtml(sub)}" aria-label="${escapeHtml(t("stats.rowAria", { name: `${name}: ${sub}`, found: ss.found, total: ss.total, done: subDone }))}">
+              <span class="s-name">${escapeHtml(sub)}</span>
+              <span class="s-bar"><span style="inline-size:${(ss.found / Math.max(1, ss.total)) * 100}%"></span></span>
+              <span class="s-count"><b>${subDone ? uiIcon("check", 3) : ""}${ss.found}/${ss.total}</b></span>
+            </button></li>`;
+          })
+          .join("");
+        const complete = subs.filter((sub) => {
+          const ss = stats.get(subKey(c.key, sub));
+          return ss && ss.found === ss.total;
+        }).length;
+        return `<li><div class="stat-line"><button type="button" class="stat-row${done ? " done" : ""}" data-stat="${c.key}" aria-label="${escapeHtml(t("stats.rowAria", { name, found: s.found, total: s.total, done }))}">
           ${badgeIcon(c, { found: done })}
-          <span class="s-main"><span class="s-name">${escapeHtml(name)}${COMPLETION[c.key] ? `<small class="s-need">${escapeHtml(t("stats.need", { text: localized(COMPLETION[c.key]) }))}</small>` : ""}</span><span class="s-bar"><span style="inline-size:${(s.found / s.total) * 100}%"></span></span></span>
+          <span class="s-main"><span class="s-name">${escapeHtml(name)}${COMPLETION[c.key] ? `<small class="s-need">${escapeHtml(t("stats.need", { text: localized(COMPLETION[c.key]) }))}</small>` : ""}${subs.length ? `<small class="s-need">${escapeHtml(t("stats.subsDone", { done: complete, total: subs.length }))}</small>` : ""}</span><span class="s-bar"><span style="inline-size:${(s.found / s.total) * 100}%"></span></span></span>
           <span class="s-count"><b>${done ? uiIcon("check", 3) : ""}${s.found}/${s.total}</b><small>${percent(s.found, s.total)}%</small></span>
-        </button></li>`;
+        </button>${subs.length ? `<button type="button" class="sub-expand" data-expand-stats="${c.key}" aria-expanded="false" aria-controls="stat-subs-${c.key}" aria-label="${escapeHtml(t("filters.subsAria", { name }))}">${uiIcon("chevron-down", 2.4)}</button>` : ""}</div>${subs.length ? `<ul class="subs sub-stats" id="stat-subs-${c.key}" hidden>${subRows}</ul>` : ""}</li>`;
       })
       .join("");
     return `<section class="group">
@@ -952,16 +1073,16 @@ function animateProgress() {
 }
 
 // Shows only the unfound locations of one category, like a search does; a complete category just gets a toast.
-function focusCategory(cat) {
+function focusCategory(cat, sub) {
   closeSheet($("progress-sheet"));
-  if (!locations.some((l) => l.cat === cat && !state.found.has(l.id))) return toast(t("toast.allFound"));
-  setFocus({ kind: "progress", cat });
+  if (!locations.some((l) => l.cat === cat && (!sub || l.sub === sub) && !state.found.has(l.id))) return toast(t("toast.allFound"));
+  setFocus({ kind: "progress", cat, sub });
   fitTo(visibleLocations());
 }
 
 function setAllCategories(show) {
   const keys = [...$("groups").querySelectorAll("[data-cat]")].map((input) => input.dataset.cat);
-  if (show) for (const k of keys) state.hiddenCats.delete(k);
+  if (show) for (const k of keys) showCategory(k);
   else hideCategories(keys);
   save();
   render();
@@ -1042,7 +1163,7 @@ function renderResults(result) {
     const group = groups[Number(btn.dataset.groupIndex)];
     focus = { kind: "search", items: group.items, query: group.name, picked: true };
     // An explicitly picked result is shown even if its category was filtered out.
-    if (state.hiddenCats.delete(group.cat)) save();
+    if (group.items.map(unhide).some(Boolean)) save();
     hideResults();
     render();
     if (group.items.length === 1) {
@@ -1081,15 +1202,14 @@ function cancelPendingOpen() {
 
 // Search matches that are off the map only because their category is hidden; found ones stay hidden under "Hide found".
 function filteredMatches() {
-  return (searchFocus()?.items ?? []).filter((l) => state.hiddenCats.has(l.cat) && !(state.hideFound && state.found.has(l.id)));
+  return (searchFocus()?.items ?? []).filter((l) => filteredOut(l) && !(state.hideFound && state.found.has(l.id)));
 }
 
 function revealFilteredMatches() {
-  const cats = new Set(filteredMatches().map((l) => l.cat));
-  for (const cat of cats) state.hiddenCats.delete(cat);
-  if (cats.size) save();
+  const shown = filteredMatches().map(unhide).filter(Boolean).length;
+  if (shown) save();
   render();
-  return cats.size;
+  return shown;
 }
 
 // Fits to the matches on the map; when filters hide every one of them, their categories are turned on first.
@@ -1143,13 +1263,13 @@ function updateStatusChip(visibleCount) {
   let byFound = 0;
   let main;
   if (focus.kind === "progress") {
-    const name = categoryName(focus.cat);
+    const name = focus.sub ? `${categoryName(focus.cat)} · ${focus.sub}` : categoryName(focus.cat);
     main = visibleCount ? t("chip.left", { name, n: visibleCount }) : t("chip.allFound", { name });
   } else {
     // Found matches count as hidden by "Hide found" even in a hidden category: turning the category on wouldn't show them.
     for (const l of focus.items) {
       if (state.hideFound && state.found.has(l.id)) byFound++;
-      else if (state.hiddenCats.has(l.cat)) byFilters++;
+      else if (filteredOut(l)) byFilters++;
     }
     main = t("chip.onMap", { n: visibleCount });
   }
@@ -1399,8 +1519,15 @@ function wireUi() {
     animateProgress();
   });
   $("stats-groups").addEventListener("click", (e) => {
-    const key = e.target.closest("[data-stat]")?.dataset.stat;
-    if (key) focusCategory(key);
+    const expand = e.target.closest("[data-expand-stats]");
+    if (expand) {
+      const open = expand.getAttribute("aria-expanded") !== "true";
+      expand.setAttribute("aria-expanded", String(open));
+      $(`stat-subs-${expand.dataset.expandStats}`).hidden = !open;
+      return;
+    }
+    const row = e.target.closest("[data-stat]");
+    if (row) focusCategory(row.dataset.stat, row.dataset.sub);
   });
   $("btn-found").addEventListener("click", () => setHideFound(!state.hideFound));
   $("hide-found").addEventListener("change", (e) => setHideFound(e.target.checked));

@@ -12,7 +12,7 @@ export const normalize = (text) =>
 // translation(loc) adds a translated description, so it is found in either language too.
 export function indexLocations(locations, categoryNames, translation = () => "") {
   for (const loc of locations) {
-    loc.searchMain = normalize([loc.name, loc.type, ...categoryNames(loc.cat), loc.area, loc.district].join(" "));
+    loc.searchMain = normalize([loc.name, loc.type, loc.sub, ...categoryNames(loc.cat), loc.area, loc.district].join(" "));
     loc.searchDesc = descriptionText(loc, translation);
     loc.searchName = normalize(loc.name);
   }

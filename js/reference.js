@@ -69,15 +69,17 @@ const nearest = (loc, list) => {
   return best;
 };
 
-// Returns { locations, aliases }: reference items added where the live data lacks them, live pins a reference item
+// Returns { locations, aliases, subs }: reference items added where the live data lacks them, live pins a reference item
 // claims moved into its category, second pins of one object dropped, and the rest of a reference category's pins
 // moved to UNCONFIRMED. A live location keeps its id when it is claimed, so found marks stay; aliases maps the id of
-// every dropped pin to the pin that stands for the same object, so its found mark can move there.
+// every dropped pin to the pin that stands for the same object, so its found mark can move there; subs maps a category
+// to its subcategories (card sets, gangs) in the order the reference lists them.
 // makeLocation(item, cat, source) builds a location for a reference item.
 export function applyReference(locations, reference, makeLocation) {
   const aliases = new Map();
+  const subs = new Map();
   const categories = reference?.categories;
-  if (!categories || typeof categories !== "object") return { locations, aliases };
+  if (!categories || typeof categories !== "object") return { locations, aliases, subs };
   const dropped = new Set();
   const added = [];
   for (const [cat, def] of Object.entries(categories)) {
@@ -85,6 +87,7 @@ export function applyReference(locations, reference, makeLocation) {
       (it) => it && typeof it.id === "string" && Number.isFinite(it.x) && Number.isFinite(it.y),
     );
     if (!items.length) continue;
+    if (Array.isArray(def.subs) && def.subs.length) subs.set(cat, def.subs.filter((s) => typeof s === "string"));
     const claimFrom = new Set(Array.isArray(def.claim) ? def.claim : []);
     const ours = locations.filter((l) => l.cat === cat);
     const others = locations.filter((l) => claimFrom.has(l.cat));
@@ -108,7 +111,7 @@ export function applyReference(locations, reference, makeLocation) {
     items.forEach((it, j) => {
       const loc = standsFor.get(j);
       if (loc) {
-        if (it.set) loc.set = it.set;
+        if (it.sub) loc.sub = it.sub;
         return;
       }
       const made = makeLocation(it, cat, def.source);
@@ -145,5 +148,5 @@ export function applyReference(locations, reference, makeLocation) {
     }
   }
   const out = locations.filter((l) => !dropped.has(l)).concat(added);
-  return { locations: out, aliases };
+  return { locations: out, aliases, subs };
 }

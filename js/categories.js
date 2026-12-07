@@ -36,7 +36,7 @@ export const CATEGORIES = [
   // Filled by reference.js, never by the source data: live pins of a checked collectible that no reference list has.
   { key: "unconfirmed", name: { en: "Unconfirmed Collectibles", ru: "Неподтверждённые находки" }, group: "collect", color: "#8d99ae", icon: "circle-alert", match: {} },
 
-  { key: "gang", name: { en: "Gang Operations", ru: "Операции банд" }, group: "crime", color: "#e63946", icon: "skull", match: { kinds: ["gang"] } },
+  { key: "gang", name: { en: "Illegal Operations", ru: "Нелегальные операции" }, group: "crime", color: "#e63946", icon: "skull", match: { kinds: ["gang"] } },
   { key: "bank", name: { en: "Banks & Vaults", ru: "Банки и хранилища" }, group: "crime", color: "#e9c46a", icon: "landmark", match: { kinds: ["bank"] } },
   { key: "store", name: { en: "Stores to Stick Up", ru: "Магазины для ограблений" }, group: "crime", color: "#8ecae6", icon: "store", match: { kinds: ["store"] } },
   { key: "smash", name: { en: "Smash 'n' Grabs", ru: "Smash 'n' Grab" }, group: "crime", color: "#f77f00", icon: "hammer", match: { kinds: ["smash"] } },
@@ -157,6 +157,14 @@ const NAME_RULES = [
   { kind: "treasure", name: /^gold doubloon$/i, cat: "doubloon" },
   { type: "shipwreck", name: /dive site|strait/i, cat: "treasure" },
 ];
+
+// Kenton's treasures by the wreck or dive site they belong to: "Golden Llama (Nuestra Señora Lujuriosa)",
+// "Urca de Cinco Torres Treasure", "Bobcat Dive Site". The reference lists give other categories theirs (reference.js).
+export function subOf(location) {
+  if (location.cat !== "treasure") return "";
+  const name = location.name ?? "";
+  return name.match(/\(([^)]+)\)/)?.[1] ?? name.match(/^(.+?) Treasure\b/)?.[1] ?? (typeOf(location.id) === "shipwreck" ? name : "");
+}
 
 export function categoryOf(location) {
   for (const rule of NAME_RULES) {

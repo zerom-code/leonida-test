@@ -126,6 +126,8 @@ const STRINGS = {
     "credits.and": "and",
     "details.unconfirmed": ({ name }) => `Not on Map Genie's or GTAVIMap's list of ${name}, which matches the game's count: likely a duplicate or a misplaced pin.`,
     "stats.need": ({ text }) => `100%: ${text}`,
+    "stats.subsDone": ({ done, total }) => `${done} of ${total} complete`,
+    "filters.subsAria": ({ name }) => `${name}: subcategories`,
     "credits.unofficial": "Unofficial fan-made map, not affiliated with Rockstar Games.",
     "data.info": ({ n, live }) =>
       `${n} ${pluralEn(n, "pin", "pins")}. ${live ? "Fresh data loaded from the network." : "Offline: showing the saved data snapshot."}`,
@@ -257,6 +259,8 @@ const STRINGS = {
     "credits.and": "и",
     "details.unconfirmed": ({ name }) => `Нет в списке «${name}» у Map Genie и GTAVIMap, а он совпадает с игровым счётом: скорее всего, это дубль или метка не на месте.`,
     "stats.need": ({ text }) => `Для 100%: ${text}`,
+    "stats.subsDone": ({ done, total }) => `Собрано ${done} из ${total}`,
+    "filters.subsAria": ({ name }) => `${name}: подкатегории`,
     "credits.unofficial": "Неофициальная фанатская карта, не связана с Rockstar Games.",
     "data.info": ({ n, live }) =>
       `${n} ${pluralRu(n, "метка", "метки", "меток")}. ${live ? "Данные свежие, загружены из сети." : "Нет сети: показан сохранённый снимок данных."}`,
