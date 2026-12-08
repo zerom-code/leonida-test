@@ -7,6 +7,8 @@
 // is far likelier one object than a missing one next to a duplicate.
 const LINK = 1.5;
 const LINK_FAR = 5;
+// Two pins of one category this close (about 20 m) are one object whatever their names say.
+const SAME_SPOT = 0.6;
 // A word in at least this share of a list's names says nothing about which object it is ("Gold Doubloon 07").
 const GENERIC_SHARE = 0.25;
 
@@ -125,10 +127,15 @@ export function applyReference(locations, reference, makeLocation) {
     // A second pin of the same category on an item another pin already stands for is that item twice.
     const kept = new Set(standsFor.values());
     const placed = [...standsFor].map(([j, loc]) => ({ x: items[j].x, y: items[j].y, name: items[j].name, loc }));
+    // The pin's own type ("Luxury Watch") and a note on where it lies ("(safe)") don't name the object.
+    const own = (loc) => String(loc.name ?? "").replace(/\s*\([^()]*\)\s*$/, "");
+    const typeWords = (loc) => new Set([...generic, ...words(loc.type)]);
+    const sameObject = (loc, near) =>
+      near.d <= SAME_SPOT || (near.d <= LINK && [near.o.name, near.o.loc.name].some((name) => namesAgree(own(loc), name, typeWords(loc))));
     for (const loc of ours) {
       if (kept.has(loc)) continue;
       const near = nearest(loc, placed);
-      if (near && near.d <= LINK && namesAgree(loc.name, near.o.name, generic)) {
+      if (near && sameObject(loc, near)) {
         aliases.set(loc.id, near.o.loc.id);
         dropped.add(loc);
       } else if (def.mode === "reference") {
