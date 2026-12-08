@@ -31,7 +31,7 @@ export const CATEGORIES = [
   { key: "shipwreck", name: { en: "Shipwrecks", ru: "Затонувшие корабли" }, group: "collect", color: "#3a7ca5", icon: "anchor", match: { types: ["shipwreck"] } },
   { key: "bottle", name: { en: "Messages in a Bottle", ru: "Послания в бутылках" }, group: "collect", color: "#48cae4", icon: "mail", match: { kinds: ["bottle"] } },
   { key: "playlist", name: { en: "Unique Playlists", ru: "Уникальные плейлисты" }, group: "collect", color: "#e76f51", icon: "music", match: { kinds: ["playlist"] } },
-  { key: "clothespickup", name: { en: "Clothing Pickups", ru: "Одежда-находки" }, group: "collect", color: "#f15bb5", icon: "shirt", match: { types: ["clothing-pickups"] } },
+  { key: "clothespickup", name: { en: "Clothing Pickups", ru: "Одежда-находки" }, group: "collect", color: "#f15bb5", icon: "shirt", match: { types: ["clothing-pickups", "clothing-souvenir", "clothing-sportswear"] } },
   { key: "kenton", name: { en: "Kenton Sets", ru: "Наборы Кентона" }, group: "collect", color: "#f4a261", icon: "target", match: { kinds: ["kenton"] } },
   // Filled by reference.js, never by the source data: live pins of a checked collectible that no reference list has.
   { key: "unconfirmed", name: { en: "Unconfirmed Collectibles", ru: "Неподтверждённые находки" }, group: "collect", color: "#8d99ae", icon: "circle-alert", match: {} },
@@ -50,7 +50,7 @@ export const CATEGORIES = [
   { key: "uniqueweapon", name: { en: "Unique Weapons", ru: "Уникальное оружие" }, group: "crime", color: "#f43f5e", icon: "star", match: { types: ["unique-weapon"] } },
   { key: "weaponspawn", name: { en: "Weapon & Armor Pickups", ru: "Оружие и броня" }, group: "crime", color: "#8d99ae", icon: "swords", match: { types: ["weapon-spawn", "armor-spawn"] } },
 
-  { key: "event", name: { en: "Random Events", ru: "Случайные события" }, group: "activity", color: "#3d8bff", icon: "circle-alert", match: { kinds: ["event"] } },
+  { key: "event", name: { en: "Random Events", ru: "Случайные события" }, group: "activity", color: "#3d8bff", icon: "circle-alert", match: { kinds: ["event"], types: ["strangers", "side-mission"] } },
   { key: "race", name: { en: "Races", ru: "Гонки" }, group: "activity", color: "#06d6a0", icon: "flag", match: { kinds: ["race"] } },
   { key: "drone", name: { en: "Drone Time Trials", ru: "Гонки дронов" }, group: "activity", color: "#90e0ef", icon: "drone", match: { kinds: ["drone"] } },
   { key: "stunt", name: { en: "Stunt Jumps", ru: "Трюковые прыжки" }, group: "activity", color: "#ff6b6b", icon: "rocket", match: { kinds: ["stunt"] } },
@@ -156,6 +156,8 @@ const NAME_RULES = [
   { kind: "package", name: /\bcocaine flamingos?\b/i, cat: "flamingo" },
   { kind: "treasure", name: /^gold doubloon$/i, cat: "doubloon" },
   { type: "shipwreck", name: /dive site|strait/i, cat: "treasure" },
+  // A copy of the book at the Starlet Motel, filed as a WAiNK curiosity; Map Genie has it as a book.
+  { type: "waink-curiosity", name: /^"?help me,? help you,? help me"?$/i, cat: "magazine" },
 ];
 
 // Categories whose subcategories have icons of their own (one per gang): icons/blips/<category>--<slug>.webp.

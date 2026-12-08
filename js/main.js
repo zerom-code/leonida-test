@@ -1,10 +1,11 @@
 import * as maplibregl from "../vendor/maplibre/maplibre-gl.mjs";
 import { CATEGORIES, COMPLETION, GROUPS, SUB_ICONS, categoryOf, subOf, subSlug } from "./categories.js";
 import { applyReference, UNCONFIRMED } from "./reference.js";
+import { unifyNames } from "./names.js";
 import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_ARCHIVES, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, VIEW_FRAME, pointInArea, prepareArea, toLngLat } from "./coords.js";
 import { archiveTile } from "./pmtiles.js";
 import { blipImage, blipSvg, fillIcons, uiIcon } from "./icons.js";
-import { applyStatic, getLang, localized, setLang, t } from "./i18n.js";
+import { applyStatic, getLang, localized, localizedType, setLang, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { groupResults, indexLocations, reindexDescriptions, search } from "./search.js";
 import { parseProgress, progressLink, requestPersistence, save, state, THEMES } from "./store.js";
@@ -168,6 +169,7 @@ async function loadData() {
     });
   let refSubs;
   ({ locations, aliases, subs: refSubs } = applyReference(base, reference, referenceLocation));
+  unifyNames(locations);
   moveFoundToAliases();
   subsByCat = new Map(refSubs);
   for (const loc of locations) {
@@ -606,7 +608,7 @@ function fillDetails(loc) {
   $("details-cat").innerHTML = `${badgeIcon(cat, { sub }, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(sub ? `${localized(cat.name)} · ${sub}` : localized(cat.name))}`;
   $("details-title").textContent = loc.name;
   const place = [...new Set([loc.area, loc.district].filter(Boolean))].join(" · ");
-  const type = loc.sub && loc.sub !== loc.type ? [loc.type, loc.sub].filter(Boolean).join(" · ") : loc.type;
+  const type = loc.sub && loc.sub !== loc.type ? [localizedType(loc.type), loc.sub].filter(Boolean).join(" · ") : localizedType(loc.type);
   $("details-meta").textContent = [type !== loc.name ? type : "", place].filter(Boolean).join(" — ");
   const note = $("details-note");
   note.hidden = loc.cat !== UNCONFIRMED;
