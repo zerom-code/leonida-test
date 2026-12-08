@@ -45,7 +45,7 @@ export const CATEGORIES = [
   { key: "payday", name: { en: "Payday Loans", ru: "Займы до зарплаты" }, group: "crime", color: "#bc6c25", icon: "hand-coins", match: { kinds: ["payday"] } },
   { key: "fence", name: { en: "Fences", ru: "Скупщики" }, group: "crime", color: "#9a8c98", icon: "handshake", match: { types: ["fence"] } },
   { key: "paynspray", name: { en: "Pay 'n' Spray", ru: "Pay 'n' Spray" }, group: "crime", color: "#ff595e", icon: "paint-roller", match: { types: ["pay-n-spray"] } },
-  { key: "kitty", name: { en: "Kitty Litter Labs", ru: "Лаборатории Kitty Litter" }, group: "crime", color: "#a7c957", icon: "flask-conical", match: { types: ["kitty-litter-lab"] } },
+  { key: "kitty", name: { en: "Kitty Litter Labs", ru: "Лаборатории Kitty Litter" }, group: "crime", color: "#9b4dff", icon: "flask-conical", match: { types: ["kitty-litter-lab"] } },
   { key: "ammunation", name: { en: "Ammu-Nation", ru: "Ammu-Nation" }, group: "crime", color: "#d00000", icon: "crosshair", match: { types: ["ammu-nation"] } },
   { key: "uniqueweapon", name: { en: "Unique Weapons", ru: "Уникальное оружие" }, group: "crime", color: "#f43f5e", icon: "star", match: { types: ["unique-weapon"] } },
   { key: "weaponspawn", name: { en: "Weapon & Armor Pickups", ru: "Оружие и броня" }, group: "crime", color: "#8d99ae", icon: "swords", match: { types: ["weapon-spawn", "armor-spawn"] } },
