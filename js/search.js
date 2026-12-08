@@ -9,12 +9,18 @@ export const normalize = (text) =>
     .trim();
 
 // categoryNames(key) returns the category name in every UI language, so either language matches;
-// translation(loc) adds a translated description, so it is found in either language too.
-export function indexLocations(locations, categoryNames, translation = () => "") {
+// translation(loc) adds a translated description and names(loc) translated names, so they are found in either language.
+export function indexLocations(locations, categoryNames, translation = () => "", names = () => "") {
   for (const loc of locations) {
-    loc.searchMain = normalize([loc.name, loc.type, loc.sub, ...categoryNames(loc.cat), loc.area, loc.district].join(" "));
     loc.searchDesc = descriptionText(loc, translation);
     loc.searchName = normalize(loc.name);
+  }
+  reindexNames(locations, categoryNames, names);
+}
+
+export function reindexNames(locations, categoryNames, names) {
+  for (const loc of locations) {
+    loc.searchMain = normalize([loc.name, loc.type, loc.sub, ...categoryNames(loc.cat), loc.area, loc.district, names(loc)].join(" "));
   }
 }
 
@@ -36,10 +42,19 @@ export function reindexDescriptions(locations, translation, chunk = 250) {
   });
 }
 
+// Russian words change their endings ("маяк", "маяки", "в Геллхорне"): a longer Cyrillic query word is matched by its
+// stem, so any form finds the name.
+const RU_ENDING = /(ами|ями|ого|его|ому|ему|ах|ях|ам|ям|ов|ев|ей|ой|ий|ый|ая|яя|ое|ее|ом|ем|[аеиоуыьйяю])$/;
+function stem(word) {
+  if (word.length < 5 || !/[а-я]/.test(word)) return word;
+  const cut = word.replace(RU_ENDING, "");
+  return cut.length >= 4 ? cut : word;
+}
+
 // Matches every word of the query against name, type, category and district;
 // descriptions are searched only when that finds nothing.
 export function search(locations, query) {
-  const words = normalize(query).split(" ").filter(Boolean);
+  const words = normalize(query).split(" ").filter(Boolean).map(stem);
   if (!words.length) return null;
   const hit = (text) => words.every((w) => text.includes(w));
   let matches = locations.filter((l) => hit(l.searchMain));

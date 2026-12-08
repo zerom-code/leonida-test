@@ -346,12 +346,12 @@ export const localized = (name) => name?.[current] ?? name?.[DEFAULT_LANG] ?? ""
 const TYPES_RU = {
   "1010 mural": "Мурал 1010",
   atm: "Банкомат",
-  "ahol street art": "Стрит-арт AHOL",
+  "ahol street art": "Стрит-арт Ahol",
   airport: "Аэропорт",
-  "ammu-nation": "Ammu-Nation",
+  "ammu-nation": "Амму-Нация",
   arcade: "Аркада",
   "armor spawn": "Бронежилет",
-  "base jump": "Бейсджампинг",
+  "base jump": "Прыжок с парашютом",
   bank: "Банк",
   bar: "Бар",
   "basketball hoop": "Баскетбольное кольцо",
@@ -372,32 +372,32 @@ const TYPES_RU = {
   "collectible card": "Коллекционная карточка",
   comic: "Комикс",
   comics: "Комиксы",
-  "convenience store": "Магазин у дома",
+  "convenience store": "Продуктовый магазин",
   doubloon: "Дублон",
   "drone race": "Гонка дронов",
   "ev charger": "Зарядка для электромобилей",
   "easter egg": "Пасхалка",
   electronics: "Электроника",
-  fence: "Скупщик краденого",
+  fence: "Скупщик",
   ferry: "Паром",
   "fire station": "Пожарная часть",
-  "fishing spot": "Место для рыбалки",
+  "fishing spot": "Рыбное место",
   "food and drink": "Еда и напитки",
-  "gang operation": "Нелегальная операция",
+  "gang operation": "Притон",
   "gang compound": "База банды",
   garage: "Гараж",
-  "gas station": "Заправка",
+  "gas station": "Автозаправка",
   golf: "Гольф",
   gym: "Спортзал",
   "hair salon": "Парикмахерская",
-  helipad: "Вертолётная площадка",
+  helipad: "Вертолетная площадка",
   "hidden package": "Тайник",
   hospital: "Больница",
   hunting: "Охота",
   "kitty litter lab": "Лаборатория Kitty Litter",
-  "knife flight": "Пролёт с риском",
+  "knife flight": "Пролет «на ноже»",
   landmark: "Достопримечательность",
-  "liquor store": "Алкогольный магазин",
+  "liquor store": "Алкомаркет",
   "luxury watch": "Часы класса люкс",
   magazine: "Журнал",
   marina: "Пристань",
@@ -405,43 +405,43 @@ const TYPES_RU = {
   "message in a bottle": "Послание в бутылке",
   meteorite: "Метеорит",
   "mini golf": "Мини-гольф",
-  "mod shop": "Тюнинг-ателье",
+  "mod shop": "Автомастерская",
   nightclub: "Ночной клуб",
   parachuting: "Прыжок с парашютом",
-  "parking garage": "Парковка",
+  "parking garage": "Крытая парковка",
   "pay 'n' spray": "Pay 'n' Spray",
   "payday loan": "Микрозаймы",
   "phone store": "Салон связи",
   "police station": "Полицейский участок",
-  pool: "Бассейн",
+  pool: "Бильярд",
   race: "Гонка",
   "random event": "Случайное событие",
   safe: "Сейф",
   safehouse: "Убежище",
   "scoop container": "Контейнер SCOOP",
-  shipwreck: "Затонувший корабль",
+  shipwreck: "Обломки корабля",
   "shoe shop": "Обувной магазин",
-  "shooting range": "Тир",
+  "shooting range": "Стрельбище",
   "side mission": "Побочное задание",
   "smash 'n' grab": "Smash 'n' Grab",
   "standout vehicle": "Особый транспорт",
   station: "Станция",
   "street food": "Уличная еда",
-  "stunt jump": "Трюковой прыжок",
+  "stunt jump": "Каскадерский прыжок",
   "style magazine": "Журнал о стиле",
   "tattoo parlour": "Тату-салон",
   "towable atm": "Банкомат на буксир",
   treasure: "Сокровище",
-  "under the bridge": "Под мостом",
+  "under the bridge": "Пролет под мостом",
   "underwater discovery": "Подводная находка",
   "unique weapon": "Уникальное оружие",
   "unique playlist": "Уникальный плейлист",
-  "vehicle rental": "Прокат транспорта",
+  "vehicle rental": "Аренда транспорта",
   "vehicle request": "Заказ транспорта",
   "vehicle spawn": "Транспорт",
   "vice city portal": "Портал Vice City",
   "waink curiosity": "Диковинка WAiNK",
-  "waink landmark": "Достопримечательность WAiNK",
+  "waink landmark": "Ориентир WAiNK",
   "waink sculpture": "Скульптура WAiNK",
   "waink noflusher": "WAiNK Noflusher",
   "weapon pickup": "Оружие",
@@ -449,13 +449,67 @@ const TYPES_RU = {
   "yellow loot box": "Жёлтый ящик с добычей",
 };
 
+// Leonida's place names, as the Russian text of the game writes them.
+const PLACES_RU = {
+  "vice city": "Вайс-Сити",
+  "vice beach": "Вайс-Бич",
+  "port gellhorn": "Порт-Геллхорн",
+  ambrosia: "Амброзия",
+  capri: "Капри",
+  "gloriana key": "Глориана-Ки",
+  hamlet: "Хэмлет",
+  "key lento": "Ки-Ленто",
+  "watson bay": "Уотсон-Бэй",
+  "waning sands": "Уэйнинг-Сэндс",
+};
+
+export const russianPlace = (name) => PLACES_RU[name?.toLowerCase()] ?? "";
+
+export function localizedPlace(name) {
+  return (current === "ru" && russianPlace(name)) || (name ?? "");
+}
+
+// Subcategory labels that are words rather than names (gangs, card sets and wrecks stay as they are);
+// the game's own wording where it has one.
+const SUBS_RU = {
+  landmark: "Ориентиры",
+  curiosity: "Диковинки",
+  sculpture: "Скульптуры",
+  "peewee billboard": "Рекламные щиты Peewees",
+  "noflusher tag": "Метки несмывателей",
+  "jason's magazine style": "Стили из журналов для Джейсона",
+  "lucia's magazine style": "Стили из журналов для Лусии",
+  criminals: "Преступники",
+  armchair: "Кресло",
+  bucket: "Ведро",
+  chair: "Стул",
+  cone: "Конус",
+  container: "Контейнер",
+  fridge: "Холодильник",
+  mattress: "Матрас",
+  pallet: "Поддон",
+  tire: "Шина",
+  tv: "Телевизор",
+  wheel: "Колесо",
+};
+
+export const russianSub = (sub) => SUBS_RU[sub?.toLowerCase()] ?? "";
+
+export function localizedSub(sub) {
+  return (current === "ru" && russianSub(sub)) || (sub ?? "");
+}
+
 // A location type from the source data in the current language; card sets read "Карточка <set>" in Russian.
-export function localizedType(type) {
-  if (current !== "ru" || !type) return type ?? "";
-  const key = type.toLowerCase();
-  if (TYPES_RU[key]) return TYPES_RU[key];
+export function russianType(type) {
+  if (!type) return "";
+  const known = TYPES_RU[type.toLowerCase()];
+  if (known) return known;
   const card = /^(.+) card$/i.exec(type);
-  return card ? `Карточка ${card[1]}` : type;
+  return card ? `Карточка ${card[1]}` : "";
+}
+
+export function localizedType(type) {
+  return (current === "ru" && russianType(type)) || (type ?? "");
 }
 
 const ATTRS = ["aria-label", "placeholder", "title", "alt", "content"];

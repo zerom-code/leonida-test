@@ -5,9 +5,9 @@ import { unifyNames } from "./names.js";
 import { ISLAND_BOUNDS, PAN_BOUNDS, TILE_ARCHIVES, TILE_BOUNDS, TILE_MAX_ZOOM, TILE_MIN_ZOOM, VIEW_FRAME, pointInArea, prepareArea, toLngLat } from "./coords.js";
 import { archiveTile } from "./pmtiles.js";
 import { blipImage, blipSvg, fillIcons, uiIcon } from "./icons.js";
-import { applyStatic, getLang, localized, localizedType, setLang, t } from "./i18n.js";
+import { applyStatic, getLang, localized, localizedPlace, localizedSub, localizedType, russianPlace, russianSub, russianType, setLang, t } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
-import { groupResults, indexLocations, reindexDescriptions, search } from "./search.js";
+import { groupResults, indexLocations, reindexDescriptions, reindexNames, search } from "./search.js";
 import { parseProgress, progressLink, requestPersistence, save, state, THEMES } from "./store.js";
 import { inRoom, inviteLink, joinRoom, leaveRoom, recordMark, roomFromText, startSync, syncStatus } from "./sync.js";
 import { countUp, endLoadingGround, foundRing, hasIsland, hideHalo, irisSwitch, mountLoadingGround, reducedMotion, replay, showHalo } from "./motion.js";
@@ -189,12 +189,35 @@ async function loadData() {
   }
   byId = new Map(locations.map((l) => [l.id, l]));
   attachMapGenie(mapGenie);
-  indexLocations(locations, categoryNames, searchTranslation);
+  indexLocations(locations, categoryNames, searchTranslation, searchNames);
   return { live, districts };
 }
 
 const translate = (text) => descriptionsRu?.get(text.trim()) ?? "";
 const searchTranslation = (loc) => [loc.description, ...loc.mgDescriptions].map(translate).join(" ");
+
+// Russian names (data/names.ru.json, keyed by the English name): shown in Russian with the original below,
+// and searched in either language together with the Russian place names.
+let namesRu = null;
+let namesRuLoad = null;
+const nameRu = (loc) => namesRu?.get(loc.name) ?? "";
+const displayName = (loc) => (getLang() === "ru" && nameRu(loc)) || loc.name;
+const searchNames = (loc) => [nameRu(loc), russianType(loc.type), russianSub(loc.sub), russianPlace(loc.area), russianPlace(loc.district)].join(" ");
+
+function loadNamesRu() {
+  namesRuLoad ??= fetchJson("data/names.ru.json", 20000)
+    .then((data) => {
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("names.ru.json: not an object");
+      namesRu = new Map(Object.entries(data).filter(([en, ru]) => typeof ru === "string" && ru.trim() && ru !== en));
+      reindexNames(locations, categoryNames, searchNames);
+      const loc = byId.get(selectedId);
+      if (loc) fillDetails(loc);
+      refreshSearch();
+    })
+    .catch(() => {
+      namesRuLoad = null;
+    });
+}
 
 // Russian descriptions are optional, keyed by the trimmed English text; loaded once, then search is re-indexed.
 // A failed or malformed load is retried on the next details or search in Russian.
@@ -213,7 +236,9 @@ function loadDescriptionsRu() {
 }
 
 function loadTranslationsIfNeeded() {
-  if (getLang() === "ru" && locations.length) loadDescriptionsRu();
+  if (getLang() !== "ru" || !locations.length) return;
+  loadDescriptionsRu();
+  loadNamesRu();
 }
 
 function visibleLocations() {
@@ -423,7 +448,8 @@ function addDistrictLabels(districts) {
     const el = document.createElement("div");
     const label = document.createElement("span");
     label.className = "district-label";
-    label.textContent = d.name;
+    label.dataset.place = d.name;
+    label.textContent = localizedPlace(d.name);
     el.append(label);
     new maplibregl.Marker({ element: el }).setLngLat(toLngLat(d.x, d.y)).addTo(map);
   }
@@ -605,10 +631,15 @@ function fillDetails(loc) {
   fillGallery(loc);
 
   const sub = iconSub(loc.cat, loc.sub);
-  $("details-cat").innerHTML = `${badgeIcon(cat, { sub }, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(sub ? `${localized(cat.name)} · ${sub}` : localized(cat.name))}`;
-  $("details-title").textContent = loc.name;
-  const place = [...new Set([loc.area, loc.district].filter(Boolean))].join(" · ");
-  const type = loc.sub && loc.sub !== loc.type ? [localizedType(loc.type), loc.sub].filter(Boolean).join(" · ") : localizedType(loc.type);
+  $("details-cat").innerHTML = `${badgeIcon(cat, { sub }, 'style="inline-size:26px;block-size:26px"')}${escapeHtml(sub ? `${localized(cat.name)} · ${localizedSub(sub)}` : localized(cat.name))}`;
+  const shown = displayName(loc);
+  $("details-title").textContent = shown;
+  $("details-orig").textContent = loc.name;
+  $("details-orig").hidden = shown === loc.name;
+  const place = [...new Set([loc.area, loc.district].filter(Boolean))].map(localizedPlace).join(" · ");
+  // "WAiNK landmark · Landmark" says the same twice; the subcategory is added only when the type doesn't name it.
+  const subNamed = loc.sub && loc.type?.toLowerCase().includes(loc.sub.toLowerCase());
+  const type = loc.sub && !subNamed ? [localizedType(loc.type), localizedSub(loc.sub)].filter(Boolean).join(" · ") : localizedType(loc.type);
   $("details-meta").textContent = [type !== loc.name ? type : "", place].filter(Boolean).join(" — ");
   const note = $("details-note");
   note.hidden = loc.cat !== UNCONFIRMED;
@@ -842,7 +873,7 @@ function buildFilters() {
               .map(
                 (sub) => `<li><label class="sub-row${iconSub(c.key, sub) ? " with-icon" : ""}">
                   ${iconSub(c.key, sub) ? badgeIcon(c, { sub }, 'style="inline-size:26px;block-size:26px"') : ""}
-                  <span class="c-name">${escapeHtml(sub)}</span>
+                  <span class="c-name">${escapeHtml(localizedSub(sub))}</span>
                   <span class="c-count" data-sub-count="${escapeHtml(subKey(c.key, sub))}"></span>
                   <input type="checkbox" data-sub="${escapeHtml(subKey(c.key, sub))}">
                 </label></li>`,
@@ -1028,8 +1059,8 @@ function renderProgress() {
             const ss = stats.get(subKey(c.key, sub)) ?? { found: 0, total: 0 };
             const subDone = ss.total > 0 && ss.found === ss.total;
             const icon = iconSub(c.key, sub) ? badgeIcon(c, { sub, found: subDone }, 'style="inline-size:26px;block-size:26px"') : "";
-            return `<li><button type="button" class="sub-stat${subDone ? " done" : ""}${icon ? " with-icon" : ""}" data-stat="${c.key}" data-sub="${escapeHtml(sub)}" aria-label="${escapeHtml(t("stats.rowAria", { name: `${name}: ${sub}`, found: ss.found, total: ss.total, done: subDone }))}">
-              ${icon}<span class="s-name">${escapeHtml(sub)}</span>
+            return `<li><button type="button" class="sub-stat${subDone ? " done" : ""}${icon ? " with-icon" : ""}" data-stat="${c.key}" data-sub="${escapeHtml(sub)}" aria-label="${escapeHtml(t("stats.rowAria", { name: `${name}: ${localizedSub(sub)}`, found: ss.found, total: ss.total, done: subDone }))}">
+              ${icon}<span class="s-name">${escapeHtml(localizedSub(sub))}</span>
               <span class="s-bar"><span style="inline-size:${(ss.found / Math.max(1, ss.total)) * 100}%"></span></span>
               <span class="s-count"><b>${subDone ? uiIcon("check", 3) : ""}${ss.found}/${ss.total}</b></span>
             </button></li>`;
@@ -1133,10 +1164,10 @@ function renderResults(result) {
     const cat = catByKey.get(g.cat);
     const first = g.items[0];
     const catLabel = localized(cat.name);
-    const sub = g.items.length > 1 ? `${catLabel} · ${t("search.items", { n: g.items.length })}` : [catLabel, first.district].filter(Boolean).join(" · ");
+    const sub = g.items.length > 1 ? `${catLabel} · ${t("search.items", { n: g.items.length })}` : [catLabel, localizedPlace(first.district)].filter(Boolean).join(" · ");
     rows.push(`<button type="button" class="result" data-group-index="${i}">
       ${badgeIcon(cat, { found: g.items.every((l) => state.found.has(l.id)), sub: g.items.every((l) => l.sub === first.sub) ? iconSub(g.cat, first.sub) : undefined })}
-      <span class="r-name">${markQuery(g.name, focus?.query)}<span class="r-sub">${escapeHtml(sub)}</span></span>
+      <span class="r-name">${markQuery(displayName(first), focus?.query)}<span class="r-sub">${escapeHtml(sub)}</span></span>
       <span class="r-count">${g.items.length > 1 ? g.items.length : ""}</span>
     </button>`);
   }
@@ -1508,7 +1539,7 @@ function applyRemoteMarks(changes, { snapshot }) {
   save();
   render();
   if (selectedId) updateFoundButton();
-  if (!snapshot && applied === 1 && lastFound) toast(t("sync.partnerFound", { name: byId.get(lastFound).name }));
+  if (!snapshot && applied === 1 && lastFound) toast(t("sync.partnerFound", { name: displayName(byId.get(lastFound)) }));
   else if (snapshot) toast(t("sync.merged", { n: applied }));
 }
 
@@ -1719,6 +1750,7 @@ function applyLanguage() {
   for (const radio of document.querySelectorAll('input[name="lang"]')) radio.checked = radio.value === state.lang;
   updateStyleButton();
   renderSyncStatus(syncStatus());
+  for (const label of document.querySelectorAll(".district-label[data-place]")) label.textContent = localizedPlace(label.dataset.place);
   if (!map?.getSource("pins")) return;
   buildFilters();
   render();

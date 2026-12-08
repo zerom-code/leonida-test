@@ -1,4 +1,4 @@
-const VERSION = "v25";
+const VERSION = "v26";
 const SHELL_CACHE = `shell-${VERSION}`;
 const DATA_CACHE = "data";
 const MEDIA_CACHE = "media";
@@ -41,9 +41,9 @@ const SHELL = [
   "icons/icon-192.png",
   "icons/icon-512.png",
 ];
-// Russian descriptions are cached on first use, not at install, and kept outside the versioned shell
+// Russian descriptions and names are cached on first use, not at install, and kept outside the versioned shell
 // cache so they stay available offline after an update.
-const LAZY_DATA = new URL("data/descriptions.ru.json", self.location).href;
+const LAZY_DATA = ["data/descriptions.ru.json", "data/names.ru.json"].map((file) => new URL(file, self.location).href);
 const MAP_GENIE_MEDIA = new URL("media/mapgenie/", self.location).href;
 
 // Category blips are listed in icons/blips/index.json, written by tools/import-blips.mjs.
@@ -132,7 +132,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(url.includes("/data/") ? networkFirst(event, request) : cacheFirst(event, request));
     return;
   }
-  if (url.split("?")[0] === LAZY_DATA) {
+  if (LAZY_DATA.includes(url.split("?")[0])) {
     event.respondWith(staleWhileRevalidate(event, request, DATA_CACHE));
     return;
   }
